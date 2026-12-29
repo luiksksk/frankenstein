@@ -130,6 +130,12 @@ enum Stand {
     /// `libxess.dll` is in none of its places: looked for again when XeSS is
     /// asked for again.
     NoFile,
+    /// It is in none of them, and the launcher fetches it now ([`fetch`]).
+    Fetching,
+    /// It could not be fetched: tried again when XeSS is asked for again.
+    NotFetched(String),
+    /// A call failed: XeSS is tried once more from then on ([`TRIES`]).
+    Resting(String, Instant),
     /// Refused, or given up behind a failed call: for the rest of the run.
     Refused(String),
 }
@@ -144,7 +150,22 @@ fn stand() -> MutexGuard<'static, Stand> {
 
 /// XeSS can answer.
 pub(crate) fn ready() -> bool {
-    READY.load(Acquire)
+    READY.load(Acquire) || RESTS.load(Acquire) && rested(&mut stand(), Instant::now())
+}
+
+/// [`Stand::Resting`], read at every frame.
+static RESTS: AtomicBool = AtomicBool::new(false);
+
+/// Whether what failed has rested long enough to be tried again (`stand` then says that it can answer).
+fn rested(stand: &mut Stand, now: Instant) -> bool {
+    if !matches!(stand, Stand::Resting(_, until) if now >= *until) {
+        return *stand == Stand::Ready;
+    }
+    *stand = Stand::Ready;
+    RESTS.store(false, Release);
+    READY.store(true, Release);
+    tracing::info!("upscaler: XeSS is tried again");
+    true
 }
 
 /// The library's calls, one at a time whatever the context: it is not safe
@@ -172,6 +193,9 @@ fn said_of(stand: &Stand) -> Option<String> {
         Stand::Ready => None,
         Stand::NotAsked | Stand::Loading => Some(text("status.xess_loading").to_owned()),
         Stand::NoFile => Some(text("status.xess_no_file").to_owned()),
+        Stand::Fetching => Some(format("status.xess_fetching", &[&fetched_so_far()])),
+        Stand::NotFetched(why) => Some(format("status.xess_not_fetched", &[why])),
+        Stand::Resting(why, _) => Some(format("status.xess_rests", &[why])),
         Stand::Refused(why) => Some(format("status.xess_refused", &[why])),
     }
 }
@@ -185,10 +209,10 @@ pub(crate) fn driver_is_old() -> bool {
 /// its own (its signature is read whole, some 75 MB), once there is a host
 /// device; the title's start readies it itself ([`prepare`]).
 pub(crate) fn asked() {
-    if super::host::host().is_none() || !begins(&mut stand(), || library().is_some()) {
+    if super::host::host().is_none() || !begins(&mut stand(), || library().is_some() || launcher().is_some()) {
         return;
     }
-    let started = std::thread::Builder::new().name("suspect-xess".into()).spawn(|| match load() {
+    let started = std::thread::Builder::new().name("suspect-xess".into()).spawn(|| match load_or_fetch() {
         Ok(line) => tracing::info!("upscaler: XeSS is ready: {line}"),
         Err(why) => tracing::warn!("upscaler: XeSS is not there: {why}"),
     });
@@ -202,7 +226,7 @@ pub(crate) fn asked() {
 fn begins(stand: &mut Stand, file: impl FnOnce() -> bool) -> bool {
     let now = match stand {
         Stand::NotAsked => true,
-        Stand::NoFile => file(),
+        Stand::NoFile | Stand::NotFetched(_) => file(),
         _ => false,
     };
     if now {
@@ -228,6 +252,7 @@ pub(crate) fn prepare() -> Result<String, String> {
 #[derive(Debug)]
 enum Lacks {
     File,
+    Fetch(String),
     Refused(String),
 }
 
@@ -237,19 +262,83 @@ fn settle(found: Result<(), Lacks>) {
     *stand = match found {
         Ok(()) => Stand::Ready,
         Err(Lacks::File) => Stand::NoFile,
+        Err(Lacks::Fetch(why)) => Stand::NotFetched(why),
         Err(Lacks::Refused(why)) => Stand::Refused(why),
     };
     READY.store(*stand == Stand::Ready, Release);
 }
 
-/// XeSS failed in this run (`why`): it does not answer again before the next
-/// start. What it was given up for first is what is said.
+/// How often XeSS is tried in a run, and how long it rests behind a failure: a card that is full for a moment refuses a context, and has room for
+/// it a little later.
+const TRIES: u64 = 4;
+const REST: Duration = Duration::from_secs(20);
+
+/// XeSS failed (`why`): another does it for a while, and behind the last of its [`TRIES`] until the next start.
 pub(crate) fn give_up(why: &str) {
-    if matches!(*stand(), Stand::Refused(_)) {
+    static FAILED: AtomicU64 = AtomicU64::new(0);
+    let mut stand = stand();
+    if matches!(*stand, Stand::Refused(_) | Stand::Resting(..)) {
         return;
     }
-    tracing::error!("upscaler: XeSS is given up for this run: {why}");
-    settle(Err(Lacks::Refused(why.to_owned())));
+    let failed = FAILED.fetch_add(1, Relaxed) + 1;
+    READY.store(false, Release);
+    if failed < TRIES {
+        tracing::warn!("upscaler: XeSS failed ({failed} of {TRIES}), and is tried again in {} s: {why}", REST.as_secs());
+        *stand = Stand::Resting(why.to_owned(), Instant::now() + REST);
+        RESTS.store(true, Release);
+    } else {
+        tracing::error!("upscaler: XeSS is given up for this run: {why}");
+        *stand = Stand::Refused(why.to_owned());
+    }
+}
+
+/// `suspect-native.exe` as it was started: it knows how to fetch Intel's files.
+fn launcher() -> Option<PathBuf> {
+    std::env::var_os("SUSPECT_NATIVE_LAUNCHER").map(PathBuf::from).filter(|exe| exe.is_file())
+}
+
+/// How much of Intel's archive is there: `12 / 77 MB`.
+fn fetched_so_far() -> String {
+    let part = crate::render::home().map(|home| home.join(super::FETCHED).join("XeSS_SDK.zip.part"));
+    let there = part.and_then(|part| std::fs::metadata(part).ok()).map_or(0, |of| of.len());
+    std::format!("{} / 77 MB", there / 1_000_000)
+}
+
+/// Has the launcher fetch Intel's files from Intel's own page, without a window: whoever picks XeSS wants them, and the menu says what goes on.
+fn fetch(launcher: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut run = std::process::Command::new(launcher);
+    run.arg("get-xess").stdin(std::process::Stdio::null()).creation_flags(CREATE_NO_WINDOW);
+    // (Where this program looks for them.)
+    if let Some(home) = crate::render::home() {
+        run.env("SUSPECT_NATIVE_HOME", home);
+    }
+    let ran = run.output().map_err(|e| std::format!("{}: {e}", launcher.display()))?;
+    let said = [ran.stdout, ran.stderr].map(|said| String::from_utf8_lossy(&said).trim().to_owned()).join("\n");
+    tracing::info!("upscaler: Intel's files, fetched by the launcher ({}): {said}", ran.status);
+    if ran.status.success() { Ok(()) } else { Err(why_of(&said)) }
+}
+
+/// The line of a fetch that says what went wrong: the last of the script's own, which are indented.
+fn why_of(said: &str) -> String {
+    let own = said.lines().filter(|line| line.starts_with("  ")).next_back();
+    own.or(said.lines().next_back()).map_or("?", str::trim).chars().take(160).collect()
+}
+
+/// [`load`], and where the library is nowhere, once more behind its fetch.
+fn load_or_fetch() -> Result<String, String> {
+    let said = load();
+    let Some(launcher) = launcher().filter(|_| *stand() == Stand::NoFile) else { return said };
+    *stand() = Stand::Fetching;
+    tracing::info!("upscaler: Intel's files are not here: {} fetches them", launcher.display());
+    match fetch(&launcher) {
+        Ok(()) => load(),
+        Err(why) => {
+            settle(Err(Lacks::Fetch(why.clone())));
+            Err(why)
+        }
+    }
 }
 
 fn load() -> Result<String, String> {
@@ -259,7 +348,7 @@ fn load() -> Result<String, String> {
         Err(Lacks::File) => {
             Err(super::folder_with(&[LIBRARY]).err().unwrap_or_default())
         }
-        Err(Lacks::Refused(why)) => Err(why.clone()),
+        Err(Lacks::Refused(why) | Lacks::Fetch(why)) => Err(why.clone()),
     };
     settle(found.map(|_| ()));
     said
@@ -634,5 +723,38 @@ impl Upscaler {
     /// Records one. `textures`: the picture, how it moved, its depth, and where it goes, each as the library reads and writes them.
     pub fn record(&self, list: *mut c_void, textures: [*mut c_void; 4], given: &Given) -> Result<(), String> {
         self.0.record(list, textures, given, Instant::now()).map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod standing_tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_library_is_looked_for_and_fetched_again_when_asked_again() {
+        for mut stand in [Stand::NoFile, Stand::NotFetched("no network".into())] {
+            assert!(!begins(&mut stand, || false));
+            assert!(begins(&mut stand, || true) && stand == Stand::Loading);
+        }
+        for mut stand in [Stand::Loading, Stand::Fetching, Stand::Ready, Stand::Refused(String::new()), Stand::Resting(String::new(), Instant::now())] {
+            assert!(!begins(&mut stand, || true), "{stand:?}");
+        }
+    }
+
+    #[test]
+    fn a_failure_rests_and_is_tried_again() {
+        let now = Instant::now();
+        let mut stand = Stand::Resting("-5: not enough memory on the card".into(), now + REST);
+        assert!(!rested(&mut stand, now) && said_of(&stand).unwrap().contains("-5"));
+        assert!(rested(&mut stand, now + REST) && stand == Stand::Ready && said_of(&stand).is_none());
+        READY.store(false, Release);
+        assert!(!rested(&mut Stand::Refused(String::new()), now));
+    }
+
+    #[test]
+    fn what_a_fetch_says_last_is_why_it_failed() {
+        let said = "Intel XeSS 3.0.2, from github.com/intel/xess:\n  could not get https://github.com/x\nerror: Intel's files did not arrive (see above)";
+        assert_eq!(why_of(said), "could not get https://github.com/x");
+        assert_eq!((why_of("error: nothing"), why_of("")), ("error: nothing".into(), "?".into()));
     }
 }

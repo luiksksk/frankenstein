@@ -25,7 +25,7 @@ function Get-File([string]$Url, [string]$To) {
     New-Item -ItemType Directory -Force (Split-Path $To) | Out-Null
     $part = "$To.part"
     if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
-        & curl.exe --location --fail --silent --show-error --progress-bar --output $part $Url
+        & curl.exe --connect-timeout 20 --retry 2 --location --fail --silent --show-error --progress-bar --output $part $Url
         if ($LASTEXITCODE -ne 0) { Remove-Item $part -ErrorAction SilentlyContinue; throw "could not get $Url" }
     } else {
         Invoke-WebRequest -Uri $Url -OutFile $part -UseBasicParsing -ErrorAction Stop

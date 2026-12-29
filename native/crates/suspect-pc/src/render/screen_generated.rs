@@ -16,6 +16,9 @@ use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THR
 
 /// Failures one after the other until it is left alone.
 const ENOUGH: u32 = 8;
+/// A generator that refused a size is asked for it again after so long, so many times.
+const REFUSED_FOR: Duration = Duration::from_secs(10);
+const ASKED_AGAIN: u32 = 5;
 /// Windows wakes a thread somewhat late: the end of a wait is not slept.
 const AWAKE: Duration = Duration::from_micros(1200);
 
@@ -78,6 +81,8 @@ pub(super) struct Generated {
     pictures: Vec<Arc<Pictures>>,
     feature: Option<Arc<Feature>>,
     refused: Option<Made>,
+    /// Since when, and how often it was asked again.
+    refused_since: Option<(Instant, u32)>,
     failures: u32,
     /// When the engine showed the frame before.
     shown: Option<Instant>,
@@ -256,13 +261,18 @@ impl State {
             marks: if by == Generator::Fsr { fsrg::marks(&inputs.said, of.format, bright) } else { 0 },
         };
         if self.generated.refused == Some(made_for) {
-            generate::refused(true);
-            return Ok(false);
+            // (It may have been for want of memory, and that passes.)
+            let again = self.generated.refused_since.is_some_and(|(since, times)| times < ASKED_AGAIN && since.elapsed() >= REFUSED_FOR);
+            if !again {
+                generate::refused(true);
+                return Ok(false);
+            }
+            self.generated.refused = None;
         }
         let pictures = match self.pictures(of, each) {
             Ok(pictures) => pictures,
             Err(why) => {
-                generate::give_up(by, why);
+                generate::stumbled(by, why);
                 return Ok(false);
             }
         };
@@ -329,8 +339,14 @@ impl State {
         let g = &mut self.generated;
         g.worked = worked;
         match feature {
-            Ok(feature) => g.feature = Some(feature),
-            Err(_) => g.refused = Some(made_for),
+            Ok(feature) => {
+                g.feature = Some(feature);
+                g.refused_since = None;
+            }
+            Err(_) => {
+                g.refused = Some(made_for);
+                g.refused_since = Some((Instant::now(), g.refused_since.map_or(0, |(_, times)| times + 1)));
+            }
         }
         generate::refused(g.refused == Some(made_for));
         let frame = Arc::new(Frame { pictures, made: self.air.n, canvas: of.canvas, bright: of.bright, over_bright: of.over.is_some_and(|o| o.2), panes: of.panes.to_vec() });

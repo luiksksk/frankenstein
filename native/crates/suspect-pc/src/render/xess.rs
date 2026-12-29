@@ -3,7 +3,7 @@
 //!
 //! The library (`libxess.dll`, the player's own) is loaded once somebody asks for XeSS
 //! by its name, and not before. It wants what it reads and writes as compute programs do, moves nothing itself and keeps nothing alive: what a list
-//! uses of it stays until the card is long through ([`leave`]). If it fails once it is given up until the next start, and another does it.
+//! uses of it stays until the card is long through ([`leave`]). If it fails, another does it for a while; behind the fourth time until the next start.
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -31,12 +31,16 @@ pub(super) fn install(device: &ID3D12Device, now: bool) {
     if now {
         match xess::prepare() {
             Ok(what) => tracing::info!("XeSS: ready ({what})"),
-            Err(why) => tracing::warn!("XeSS: not to be had: {why}"),
+            Err(why) => {
+                tracing::warn!("XeSS: not to be had: {why}");
+                // (Where only its files lack, they are fetched behind the game's start.)
+                xess::asked();
+            }
         }
     }
 }
 
-/// It failed: another does it until the next start.
+/// It failed: another does it for now.
 pub(super) fn give_up(why: &str) {
     xess::give_up(why);
 }

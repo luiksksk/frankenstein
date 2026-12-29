@@ -162,6 +162,46 @@ fn chosen(who: u32, can: [bool; 2]) -> Generator {
     }
 }
 
+/// Whom it comes to: the one the settings name, unless that one makes none here (DLSS on a card that is not NVIDIA's, Intel's without its files or
+/// before the next start) and another does.
+fn settled(who: u32, can: [bool; 2]) -> Generator {
+    let named = chosen(who, can);
+    if named.place().is_some_and(|i| can[i]) || can == [false; 2] { named } else { chosen(0, can) }
+}
+
+/// The card had no memory for the pictures: they rest for so long, and so many times in all before it is given up.
+const RESTS_FOR: Duration = Duration::from_secs(10);
+const RESTS: u32 = 6;
+static RESTING: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
+
+/// How the rest stands after another failure at `now`: from when, and which it is. None: it was the last.
+fn rest(before: Option<(Instant, u32)>, now: Instant) -> Option<(Instant, u32)> {
+    let n = before.map_or(0, |(_, n)| n) + 1;
+    (n <= RESTS).then_some((now, n))
+}
+
+/// Something could not be made for want of memory, it may be. That passes: so they rest a while before it is given up.
+pub(super) fn stumbled(who: Generator, why: String) {
+    let mut resting = held(&RESTING);
+    if resting.is_some_and(|(since, _)| since.elapsed() < RESTS_FOR) {
+        return;
+    }
+    match rest(*resting, Instant::now()) {
+        Some(next) => {
+            tracing::warn!("frame generation: {who}'s rests for {} seconds ({} of {RESTS}): {why}", RESTS_FOR.as_secs(), next.1);
+            *resting = Some(next);
+        }
+        None => {
+            drop(resting);
+            give_up(who, why);
+        }
+    }
+}
+
+fn rests() -> bool {
+    held(&RESTING).is_some_and(|(since, _)| since.elapsed() < RESTS_FOR)
+}
+
 /// How many each makes at the most, or why none.
 fn answers() -> [Result<u32, String>; 2] {
     std::array::from_fn(|i| match GAVE_UP[i].get() {
@@ -208,7 +248,9 @@ pub(crate) fn rest_in_cutscenes(on: bool) {
 
 /// What it does now, for the menu.
 pub(crate) fn status() -> String {
-    if let Some(does) = crate::intel::xefg::status() {
+    // (Another may make them while Intel's does not.)
+    let another = !crate::intel::xefg::presents() && matches!(stands(), (1.., Generator::Dlss | Generator::Fsr, Ok(1..)));
+    if let Some(does) = crate::intel::xefg::status().filter(|_| !another) {
         return does;
     }
     if asked_of_streamline() > 0
@@ -238,7 +280,8 @@ fn told((asked, who, wanted): &(u32, Generator, Result<u32, String>), refused: b
 pub(super) fn stands() -> (u32, Generator, Result<u32, String>) {
     let (count, number, answers) = (ASKED.load(Relaxed), WHO.load(Relaxed), answers());
     let streamline = super::streamline::live();
-    let who = chosen(number, [answers[0].is_ok() || streamline, answers[1].is_ok()]);
+    let can = [answers[0].is_ok() || streamline, answers[1].is_ok()];
+    let who = if streamline || crate::intel::xefg::presents() { chosen(number, can) } else { settled(number, can) };
     let each = if who == Generator::Dlss { forced(count) } else { count };
     let wanted = match allowed(each, who, number, &answers) {
         // (So are they Intel's.)
@@ -246,6 +289,7 @@ pub(super) fn stands() -> (u32, Generator, Result<u32, String>) {
         // (The window is Streamline's until the game ends.)
         Ok(1..) if streamline && who != Generator::Dlss => Err(format!("{who}'s counts from the next start on")),
         Ok(1..) if super::upscaler::is_own() => Err(OWN.into()),
+        Ok(1..) if rests() => Err(FULL.into()),
         Ok(1..) if NOT_IN_CUTSCENES.load(Relaxed) && crate::trainer::cutscene_plays() => Ok(0),
         wanted => wanted,
     };
@@ -254,6 +298,9 @@ pub(super) fn stands() -> (u32, Generator, Result<u32, String>) {
 
 /// Why there is none while the engine makes its picture as large as the screen itself.
 const OWN: &str = "it needs DLSS, FSR or XeSS as the upscaler: the game's own does not say what is needed of a frame";
+
+/// Why there is none for a while.
+const FULL: &str = "the card has no memory left for it. It tries again in a few seconds";
 
 /// How many are made to each frame, or why none.
 pub(super) fn wanted() -> Result<u32, String> {
@@ -568,7 +615,7 @@ pub(super) fn copied(list: &ID3D12GraphicsCommandList7, depth: &Tex, vectors: &T
     let copies = match copy(list, depth, vectors) {
         Ok(copies) => copies,
         Err(why) => {
-            give_up(stands().1, why);
+            stumbled(stands().1, why);
             return None;
         }
     };

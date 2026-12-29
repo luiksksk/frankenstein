@@ -197,6 +197,10 @@ fn native(game: &Path, console: Option<crate::Console>, beside: &Path, folder: &
         if let Some(home) = suspect_core::folders::home() {
             run.env("SUSPECT_NATIVE_FETCHED", home);
         }
+        // (For whoever picks XeSS in the menu and has no files for it: the game's program has this one fetch them.)
+        if let Ok(this) = std::env::current_exe() {
+            run.env("SUSPECT_NATIVE_LAUNCHER", this);
+        }
         Ok(())
     };
     // What is not compiled before play: whether it is made behind the game.

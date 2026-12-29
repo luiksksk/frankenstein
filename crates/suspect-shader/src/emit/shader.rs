@@ -330,6 +330,14 @@ static VIEW_LIMIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 /// ([`super::set_radeon`]); on later ones that brings the driver down.
 const DECALS_CUT: u64 = 0x3e28_ebd6_128b_d351;
 
+/// The same of the light around, the one program under way when an RX 6800 XT was lost the same way ([`super::light_apart`]).
+const LIGHT_AROUND: u64 = 0x3e7c_51f5_a390_d0f0;
+
+/// Whether the places in the heap of program `hash` differ between the lanes on this card, whatever its code says.
+fn places_differ(hash: u64) -> bool {
+    super::radeon() == Some(super::Radeon::Rdna2) && (hash == DECALS_CUT || hash == LIGHT_AROUND && super::light_apart())
+}
+
 /// See [`VIEW_LIMIT`]: `null_slot` is the last slot of the host's view heap, kept null.
 pub fn set_view_heap_limit(null_slot: u32) {
     VIEW_LIMIT.store(null_slot, std::sync::atomic::Ordering::Relaxed);
@@ -888,7 +896,7 @@ impl Shader {
     ) -> V {
         // (Asked before the index is one for all lanes: `set_radeon`.)
         let nonuniform = nonuniform
-            || !matches!(index, V::Const(_)) && super::radeon() == Some(super::Radeon::Rdna2) && super::by_hash::current_hash() == DECALS_CUT;
+            || !matches!(index, V::Const(_)) && places_differ(super::by_hash::current_hash());
         // a view index past the host heap (`set_view_heap_limit`) reads its null slot instead
         let limit = VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed);
         // (as `dx.op.binary` UMin: a compare and select emitted here made the bitcode invalid)
@@ -1041,6 +1049,19 @@ impl Shader {
         layout
     }
 
+    /// Barycentrics nobody reads any more are not asked for: a card without them (Intel's Arc A series) refuses every program that names them.
+    /// (NVIDIA's and AMD's take such a program, and keep what their driver made of it: [`super::set_host_sparing_barycentrics`].)
+    fn forget_barycentrics(&mut self) {
+        let (read, at_corners) = self.m.inputs_read();
+        // (An element is called by its place, so only the last ones can go. The lowering puts its own there.)
+        while self.inputs.last().is_some_and(|e| e.kind == 28) && !read.iter().any(|&id| id as usize >= self.inputs.len() - 1) {
+            self.inputs.pop();
+        }
+        if !at_corners && !self.inputs.iter().any(|e| e.kind == 28) {
+            self.flags &= !flags::BARYCENTRICS;
+        }
+    }
+
     /// The finished container.
     pub fn finish(mut self) -> Vec<u8> {
         if self.read_alone {
@@ -1117,6 +1138,9 @@ impl Shader {
             if self.pixel && super::radeon().is_some() {
                 self.m.views_of_the_first_lane(VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed));
             }
+            if super::lower::host_uses_wave64() && !wave32 {
+                self.m.look_at_both_ballot_words();
+            }
             let used = self.m.usage();
             // (A skip is a wave operation the lowering knew nothing of.)
             if used.wave_ops {
@@ -1133,6 +1157,9 @@ impl Shader {
                 if !used {
                     self.flags &= !flag;
                 }
+            }
+            if self.pixel && self.flags & flags::BARYCENTRICS != 0 && super::host_sparing_barycentrics() {
+                self.forget_barycentrics();
             }
         }
         let layout = self.mesh.filter(|_| self.flat).map(|mesh| self.flatten(mesh));
@@ -1585,7 +1612,9 @@ impl Shader {
             inputs: &self.inputs,
             outputs: &self.outputs,
             prims: &self.prims,
-            mesh: self.mesh.map(|m| (m, self.lds_dwords * 4)),
+            // The shared memory the module names: a program told of some that it never touches names none, and the validator holds the
+            // two against each other.
+            mesh: self.mesh.map(|m| (m, if self.lds.is_some() { self.lds_dwords * 4 } else { 0 })),
             geometry: self.geometry.map(|g| g.max_vertices),
             bindings: &bindings,
             threads: self.host_threads().unwrap_or_default(),
@@ -1727,6 +1756,34 @@ mod tests {
         assert_eq!(build_shader(true), build_shader(false));
     }
 
+    /// Barycentrics that are read stay asked for; those nobody reads do not, nor their mark in the container. What stands before them keeps its place.
+    #[test]
+    fn barycentrics_nobody_reads_are_not_asked_for() {
+        let shader = |reads: bool| {
+            let mut s = Shader::new(true);
+            let element = |name: &str, kind: u8, row| SigElement { name: name.into(), index: 0, kind, comp: 9, interp: 2, row, col: 0, cols: 3, usage: 1, half: false };
+            s.inputs = vec![element("TEXCOORD", 0, Some(0)), element("SV_Barycentrics", 28, None)];
+            s.flags |= flags::BARYCENTRICS;
+            let (entry, f32t) = (s.entry, s.t.f32);
+            let load = |s: &mut Shader, id: u32| {
+                let undef = s.m.undef(s.t.i32);
+                let args = [s.m.i32(id), s.m.i32(0), s.m.i8(0), undef];
+                s.op(entry, "loadInput.f32", Attr::ReadNone, f32t, 4, &args)
+            };
+            load(&mut s, 0);
+            if reads {
+                load(&mut s, 1);
+            }
+            s
+        };
+        let mut read = shader(true);
+        read.forget_barycentrics();
+        assert!(read.inputs.len() == 2 && read.flags & flags::BARYCENTRICS != 0);
+        let mut unread = shader(false);
+        unread.forget_barycentrics();
+        assert_eq!((unread.inputs.len(), unread.inputs[0].kind, unread.flags & flags::BARYCENTRICS), (1, 0, 0));
+    }
+
     #[test]
     fn sampler_handle_is_cached_in_entry_block() {
         let mut s = Shader::new(true);
@@ -1767,4 +1824,19 @@ pub(crate) fn recording<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
     let out = f();
     let all = RECORDED.with(|r| r.borrow_mut().take()).unwrap_or_default();
     (out, all)
+}
+
+#[cfg(test)]
+#[test]
+fn two_programs_places_differ_between_lanes_on_rx_6000_cards() {
+    let on = |card, hash| {
+        super::TEST_RADEON.set(card);
+        let said = places_differ(hash);
+        super::TEST_RADEON.set(None);
+        said
+    };
+    assert!([DECALS_CUT, LIGHT_AROUND].iter().all(|&hash| on(Some(super::Radeon::Rdna2), hash)) && !on(Some(super::Radeon::Rdna2), 1));
+    for card in [None, Some(super::Radeon::Rdna3), Some(super::Radeon::Later)] {
+        assert!([DECALS_CUT, LIGHT_AROUND].iter().all(|&hash| !on(card, hash)), "{card:?}");
+    }
 }

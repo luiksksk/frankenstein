@@ -44,7 +44,7 @@ try {
     } else {
         Write-Host "Intel XeSS 3.0.2 (upscaling and frame generation), from github.com/intel/xess (about 75 MB):"
         if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
-            & curl.exe --location --fail --show-error --progress-bar --output $zip $url
+            & curl.exe --connect-timeout 20 --retry 2 --location --fail --show-error --progress-bar --output $zip $url
             if ($LASTEXITCODE -ne 0) { throw "could not get $url" }
         } else {
             Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing

@@ -318,6 +318,50 @@ fn arrays_cubes_and_volumes_come_as_the_engine_reads_them() {
 
 /// Textures that come whole with their resource: the title's memory is free at once, its functions that look into the bytes are answered, and the
 /// texture lives as long as something of the title's names it.
+/// A card without room for a texture just then: nobody is given that nothing afterwards, neither who asked nor another with the same picture.
+#[test]
+fn one_the_card_had_no_room_for_is_not_kept_for_the_next() {
+    let Some(b) = Bench::new() else { return };
+    let file = File::new(described(3, 512, 512, 1, 10, 98), 5);
+    let (p, f) = (&b.port, &b.port);
+    let first = p.hand_out(&file.range(Kind::InPlace, 3, Some(4)));
+    b.read(first, 0, &file.tiled[..file.layout.bytes_from(3) as usize], true);
+    p.issued(first);
+    f.settle();
+    b.holds(first, &file, 3);
+
+    let (from, to) = file.levels(0, 3, 0);
+    let finer = |handle, first: u32| {
+        p.set_levels(handle, first);
+        let asks = p.wants_reads(handle);
+        if asks {
+            b.read(handle, from, &file.tiled[from as usize..to as usize], true);
+        }
+        p.issued(handle);
+        f.settle();
+        asks
+    };
+    f.card.full.store(true, Relaxed);
+    assert!(finer(first, 0));
+    b.holds(first, &file, 3);
+    f.card.full.store(false, Relaxed);
+    // Another handle of the same picture is not told that it is on the card.
+    let other = p.hand_out(&file.range(Kind::Whole, 0, Some(4)));
+    assert!(p.wants_reads(other), "it would have a texture that is nowhere");
+    b.read(other, 0, &file.tiled, true);
+    p.issued(other);
+    f.settle();
+    b.holds(other, &file, 0);
+    // And the first one gets finer when it is asked for next.
+    p.set_levels(first, 3);
+    p.issued(first);
+    f.settle();
+    p.set_levels(first, 0);
+    p.issued(first);
+    f.settle();
+    b.holds(first, &file, 0);
+}
+
 #[test]
 fn a_loaded_texture_lives_as_long_as_something_names_it() {
     let Some(b) = Bench::new() else { return };

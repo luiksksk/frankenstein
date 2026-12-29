@@ -4,7 +4,8 @@ Precisa de Windows x64, Rust 1.98.1 e as ferramentas de C++ do Visual Studio. No
 
 ```powershell
 # 1. O motor (suspect_native.dll) e o programa que prepara os shaders
-$env:SUSPECT_NATIVE_BUILD = 'v0.2.0'
+$env:SUSPECT_NATIVE_BUILD = 'v0.2.1'
+$env:SUSPECT_NATIVE_BUILD_ID = 'v0.2.1'
 $env:SUSPECT_NATIVE_NATIVE_USUAL = 'C:\pecas\usuais.bin'   # opcional
 Push-Location native; cargo build --release -p suspect-native-maker; Pop-Location
 

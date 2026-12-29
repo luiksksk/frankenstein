@@ -92,7 +92,10 @@ fn kind_of(maker: u32, number: u32, device: &ID3D12Device, rays: bool, mesh: boo
     // SAFETY: a structure of the size the query writes. Where the device does not know it, it stays at nought.
     let known = unsafe { device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, (&raw mut waves).cast(), size_of_val(&waves) as u32) }.is_ok();
     let amd = maker == 0x1002;
-    suspect_pack::Card { nvidia: maker == 0x10de, amd, rdna2: amd && suspect_pack::is_rdna2(number), lanes: if known { waves.WaveLaneCountMax } else { 32 }, rays, mesh }
+    // (Under Wine another compiler than the maker's takes the programs.)
+    let own = !crate::sdk_offer::on_wine();
+    let (rdna2, rdna3, intel) = (amd && suspect_pack::is_rdna2(number), amd && own && suspect_pack::is_rdna3(number), maker == 0x8086 && own);
+    suspect_pack::Card { nvidia: maker == 0x10de, amd, rdna2, rdna3, intel, lanes: if known { waves.WaveLaneCountMax } else { 32 }, rays, mesh }
 }
 
 fn read(said: &str) -> Option<Result<String>> {
@@ -223,7 +226,7 @@ mod tests {
 
     #[test]
     fn a_card_is_told_all_it_lacks() {
-        assert_eq!(Can::default().lacks().len(), 5);
+        assert_eq!(Can::default().lacks().len(), 4);
         let enough = Can { model: 0x66, binding: 3, tiles: 2, mesh: 10, rays: 11, barriers: true, in_place: true };
         assert!(enough.lacks().is_empty());
         assert!(Can { mesh: 0, ..enough }.lacks().is_empty() && !Can { mesh: 0, ..enough }.meshes());

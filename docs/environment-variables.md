@@ -563,6 +563,8 @@ Each row is read from the code named in its description; most are for investigat
 | `SUSPECT_NATIVE_FLAT` | `1` | unset | Make the mesh programs as compute programs although the card has mesh shaders. For tests of what older cards get. |
 | `SUSPECT_NATIVE_PC_RENDER_USUAL_ONLY` | `1` | unset | Set by the launcher for the program that makes the pipelines before play: only what runs usually draw with. |
 | `SUSPECT_NATIVE_FULL_PREPARE` | `1` | unset | Make every pipeline before play. Without it only what runs usually draw with is made first, and the rest after the game is closed. |
+| `SUSPECT_NATIVE_NO_FETCH` | `1` | unset | The launcher asks before it fetches NVIDIA's, AMD's or Intel's files, and fetches only what the settings use. |
+| `SUSPECT_NATIVE_LAUNCHER` | a file | unset | Set by the launcher for the game's program: itself, which fetches Intel's files for whoever picks XeSS in the menu. |
 | `SUSPECT_NATIVE_NO_UPDATE` | `1` | unset | The launcher does not look for a newer version on the project's GitHub page. |
 | `SUSPECT_NATIVE_UPDATE_TEST` | `http://127.0.0.1:<port>/` | unset | For tests: look for a newer version there, on this PC, instead. |
 | `SUSPECT_NATIVE_NATIVE_LIST` | a file | unset | Build time: the list of the engine's pipelines (`darner pipeline-list <file> --carry --from <list>`) to carry in `darner.exe`, so a first start can make them all before play. Without it none is carried. |

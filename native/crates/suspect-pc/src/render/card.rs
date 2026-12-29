@@ -46,17 +46,17 @@ pub(super) enum Radeon {
     /// The RX 6000 cards, and those inside a processor of that time. Older ones (RX 5000, Vega, RX 400 and 500), which have no mesh shaders, get the
     /// same care: nobody has tried what they need, and this is the more careful kind.
     Rdna2,
-    /// The RX 7000 cards for sure.
+    /// The RX 7000 cards, and those inside a processor that go with them.
     Rdna3,
     /// Every other.
     Later,
 }
 
 impl Radeon {
-    /// By a card's maker and number. (`suspect_pack`'s `is_rdna2` has the same numbers.)
+    /// By a card's maker and number. (`suspect_pack`'s `is_rdna2` and `is_rdna3` have the same numbers.)
     fn of(vendor: u32, device: u32) -> Option<Radeon> {
         (vendor == 0x1002).then_some(match device {
-            0x744c | 0x747e | 0x73f0 | 0x7480 | 0x7483 | 0x7499 | 0x749f => Radeon::Rdna3,
+            0x7440..=0x749f | 0x73f0 | 0x15bf | 0x15c8 | 0x164f | 0x1900 | 0x1901 | 0x150e | 0x1586 | 0x1114 | 0x1902 => Radeon::Rdna3,
             0x73a0..=0x73ff | 0x7420..=0x743f | 0x163f | 0x1435 | 0x1681 | 0x164e | 0x13c0 | 0x1506 => Radeon::Rdna2,
             0x6600..=0x6fff | 0x7310..=0x7362 | 0x15dd | 0x15d8 | 0x15e7 | 0x1636 | 0x1638 | 0x164c => Radeon::Rdna2,
             _ => Radeon::Later,
@@ -460,8 +460,8 @@ mod tests {
         assert_eq!([0x73df, 0x73ff, 0x73ef].map(of), [Some(Radeon::Rdna2); 3]);
         // (RX 5700 XT, 5500, 580, Vega 64.)
         assert_eq!([0x731f, 0x7340, 0x67df, 0x687f].map(of), [Some(Radeon::Rdna2); 4]);
-        assert_eq!([0x744c, 0x73f0].map(of), [Some(Radeon::Rdna3); 2]);
-        assert_eq!([0x7550, 0x7590, 0x15bf].map(of), [Some(Radeon::Later); 3]);
+        assert_eq!([0x744c, 0x73f0, 0x7480, 0x15bf].map(of), [Some(Radeon::Rdna3); 4]);
+        assert_eq!([0x7550, 0x7590].map(of), [Some(Radeon::Later); 2]);
         assert_eq!(Radeon::of(0x10de, 0x73df), None);
     }
 

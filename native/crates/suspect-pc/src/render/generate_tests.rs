@@ -104,6 +104,28 @@ fn whoever_can_does_it_unless_one_is_named() {
 }
 
 #[test]
+fn who_is_named_and_makes_none_here_leaves_it_to_who_does() {
+    // On a card of AMD's: DLSS was named, or Intel's before the next start or without its files.
+    assert_eq!([0, 1, 2, 3].map(|number| settled(number, [false, true])), [Generator::Fsr; 4]);
+    // Where both do, and where neither does, the one that was named counts.
+    for can in [[true, true], [false, false]] {
+        assert_eq!([1, 2].map(|number| settled(number, can)), [Generator::Dlss, Generator::Fsr]);
+    }
+    assert_eq!((settled(3, [true, true]), settled(3, [false, false])), (Generator::Dlss, Generator::Xess));
+    assert_eq!(settled(2, [true, false]), Generator::Dlss);
+}
+
+#[test]
+fn a_full_card_is_asked_again_before_it_is_given_up() {
+    let (mut stands, now) = (None, Instant::now());
+    for n in 1..=RESTS {
+        stands = rest(stands, now);
+        assert_eq!(stands.map(|s| s.1), Some(n));
+    }
+    assert!(rest(stands, now).is_none());
+}
+
+#[test]
 fn the_menu_says_what_is_made_or_why_not() {
     let said = |asked, who, wanted, refused| told(&(asked, who, wanted), refused, false);
     assert_eq!(said(0, Generator::Fsr, Ok(0), false), "Frame generation is off");

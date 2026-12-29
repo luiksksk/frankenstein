@@ -267,6 +267,15 @@ impl Store {
         true
     }
 
+    /// Nobody finds this one any more, whoever still has it.
+    fn forget(&mut self, tex: &Arc<Tex>) {
+        let Some(name) = self.named.iter().find(|(_, s)| Arc::ptr_eq(&s.tex, tex)).map(|(&name, _)| name) else { return };
+        if let Some(s) = self.named.remove(&name).filter(|s| s.users == 0) {
+            self.kept.remove(&s.since);
+            self.kept_bytes -= s.bytes;
+        }
+    }
+
     /// One less has it.
     fn leave(&mut self, name: Name, tex: &Arc<Tex>) {
         let Some(s) = self.named.get_mut(&name).filter(|s| Arc::ptr_eq(&s.tex, tex)) else { return };
@@ -1095,6 +1104,9 @@ impl Files {
         let Job { handle, into: tex, uploads, kept, since } = job;
         drop((uploads, kept));
         let there = tex.there().is_some();
+        if !there {
+            self.came_to_nothing(handle, &tex);
+        }
         let late = late_files();
         if !late.is_zero() {
             std::thread::sleep(late.saturating_sub(since.elapsed()));
@@ -1104,6 +1116,21 @@ impl Files {
         c.shown.fetch_add(1, Relaxed);
         c.way.fetch_add(way, Relaxed);
         c.way_most.fetch_max(way, Relaxed);
+    }
+
+    /// The card had no room for a texture. It is not kept under its name, where every handle of the same picture would be given that nothing and the
+    /// picture be black from then on; and this handle has what it shows, so that the next change of its levels brings all that is in front of that.
+    /// (The first half pyrodonkey's, by way of Mandy: NOTICE.md.)
+    fn came_to_nothing(&self, handle: u64, tex: &Arc<Tex>) {
+        let mut books = self.books();
+        let Books { all, store, .. } = &mut *books;
+        store.forget(tex);
+        let Some(r) = record(all, handle).filter(|r| r.latest.as_ref().is_some_and(|t| Arc::ptr_eq(t, tex))) else { return };
+        (r.name, r.latest, r.whole) = (None, r.shown.clone(), false);
+        // (Others on their way were told what to bring already.)
+        if r.changes.is_empty() {
+            r.target = r.shown.as_ref().map_or(r.mips(), |t| t.held);
+        }
     }
 
     /// What was on its way to a handle is there, or came to nothing.

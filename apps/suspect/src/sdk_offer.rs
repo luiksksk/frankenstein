@@ -101,6 +101,7 @@ struct Plan {
     fsr_picked: bool,
     /// Intel XeSS (upscaling or frame generation) was picked: nothing takes it by default.
     xess: bool,
+    xess_picked: bool,
 }
 
 /// [`Plan`] of the options and the card's RTX generation (20, 30, 40, 50; `None`: no RTX
@@ -125,6 +126,14 @@ fn plan(upscaler: Pick, generation: bool, generator: Pick, streamline: bool, rtx
         fsr: fsr_up || fsr_fg,
         fsr_picked: upscaler == Pick::Fsr || generation && generator == Pick::Fsr,
         xess: upscaler == Pick::Xess || generation && generator == Pick::Xess,
+        xess_picked: upscaler == Pick::Xess || generation && generator == Pick::Xess,
+    }
+}
+
+impl Plan {
+    /// With all that the menu offers on this card, so that whatever the player picks there is there without another start.
+    fn and_the_rest(self, rtx: Option<u32>) -> Plan {
+        Plan { dlss: self.dlss || rtx.is_some(), dlssg: self.dlssg || rtx.is_some_and(|g| g >= 40), fsr: true, xess: true, ..self }
     }
 }
 
@@ -220,7 +229,7 @@ fn run_fetcher(script: &Path, to: &Path) -> std::io::Result<std::process::ExitSt
 }
 
 /// Detect Wine without relying on launcher variables (also works outside Steam).
-fn on_wine() -> bool {
+pub(crate) fn on_wine() -> bool {
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
     // SAFETY: ntdll is a loaded module; only look up the export, do not call it.
     unsafe {
@@ -377,6 +386,50 @@ fn ask_in_box(_lines: &[String]) -> Option<bool> {
 #[cfg(not(windows))]
 fn box_says(_text: &str, _failed: bool) {}
 
+/// `SUSPECT_NATIVE_NO_FETCH=1`: nothing is fetched without a question.
+const NO_FETCH: &str = "SUSPECT_NATIVE_NO_FETCH";
+
+/// Whether what a start lacks is fetched without a question. (Not under Wine, where this version fetches nothing.)
+fn unasked() -> bool {
+    !on_wine() && !crate::native::is_on(std::env::var(NO_FETCH).ok().as_deref(), None)
+}
+
+/// In the folder of files that could not be fetched, while nobody has picked what they are for: they are tried again a day later, not at every start.
+const FAILED: &str = "failed";
+const A_DAY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Whether to fetch now: not what somebody said no to, nor what failed today (`failed`: how long ago), unless it is picked.
+fn fetches_now(declined: Option<&str>, failed: Option<std::time::Duration>, picked: bool) -> bool {
+    should_ask(declined, picked) && (picked || failed.is_none_or(|ago| ago > A_DAY))
+}
+
+/// Fetches `kind`'s files, and says whose they are and under which licence.
+fn without_a_question(kind: Kind, to: &Path, picked: bool, missing: &str) {
+    let (declined, failed) = (to.join(DECLINED), to.join(FAILED));
+    let ago = std::fs::metadata(&failed).and_then(|of| of.modified()).ok().map(|at| at.elapsed().unwrap_or_default());
+    if !fetches_now(std::fs::read_to_string(&declined).ok().as_deref(), ago, picked) {
+        println!("{missing}");
+        return;
+    }
+    let lines: &[&str] = match kind {
+        Kind::Nvidia => &["play.dlss.offer", "play.dlss.licence"],
+        Kind::Amd => &["play.fsr.licence", "play.fsr.download_size"],
+        Kind::Intel => &["play.xess.licence", "play.xess.download_size"],
+    };
+    lines.iter().for_each(|line| println!("{}", tr(line)));
+    let _ = std::fs::remove_file(&declined);
+    match fetch(kind, to) {
+        Ok(bin) => {
+            let _ = std::fs::remove_file(&failed);
+            say_ready(kind, &bin);
+        }
+        Err(e) => {
+            let _ = std::fs::write(&failed, kind.command());
+            println!("{e:#}\n{missing}\n{}", by_hand(kind, to));
+        }
+    }
+}
+
 /// Asks once whether to fetch `kind`'s files (`picked`: DLSS or FSR was picked; `card`: the
 /// card's name where FSR is taken on it by default), and fetches them on a "yes".
 fn offer(kind: Kind, picked: bool, card: Option<&str>) {
@@ -388,6 +441,10 @@ fn offer(kind: Kind, picked: bool, card: Option<&str>) {
         Kind::Amd => "play.fsr.missing",
         Kind::Intel => "play.xess.missing",
     };
+    if unasked() {
+        without_a_question(kind, &to, picked, tr(missing));
+        return;
+    }
     let ask = ask_in(can_ask(), on_wine());
     let Some(ask) = ask.filter(|_| should_ask(std::fs::read_to_string(&declined).ok().as_deref(), picked)) else {
         println!("{}", tr(missing));
@@ -478,12 +535,14 @@ pub(crate) fn at_start(exe: &Path) {
         .ok()
         .or_else(|| settings.and_then(|s| suspect_hle::settings::menu_value(s, "fg_backend")));
     let streamline = backend.is_some_and(|b| b.trim().eq_ignore_ascii_case("streamline"));
-    if upscaler == Pick::Off && !generation && !streamline {
+    let unasked = unasked();
+    if upscaler == Pick::Off && !generation && !streamline && !unasked {
         return;
     }
     let gpu = suspect_hle::rig::detect().gpu;
     let rtx = gpu.as_ref().and_then(suspect_hle::rig::Gpu::rtx).map(|(generation, _)| generation);
     let plan = plan(upscaler, generation, generator, streamline, rtx);
+    let plan = if unasked { plan.and_the_rest(rtx) } else { plan };
     if plan.dlss {
         let model = suspect_gpu::dlss::model_folder().map(PathBuf::from);
         let streamline_found = !plan.streamline || suspect_gpu::slfg::find_runtime().is_ok();
@@ -498,13 +557,31 @@ pub(crate) fn at_start(exe: &Path) {
         offer(Kind::Amd, plan.fsr_picked, card);
     }
     if plan.xess && !fetched::intel_there() {
-        offer(Kind::Intel, true, None);
+        offer(Kind::Intel, plan.xess_picked, None);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn everything_the_menu_offers_is_fetched_without_a_question() {
+        let of = |rtx| plan(Pick::Off, false, Pick::Default, false, rtx).and_the_rest(rtx);
+        let (none, old, new) = (of(None), of(Some(30)), of(Some(50)));
+        assert_eq!([none, old, new].map(|p| (p.dlss, p.dlssg, p.fsr, p.xess)), [(false, false, true, true), (true, false, true, true), (true, true, true, true)]);
+        assert!([none, old, new].iter().all(|p| !p.dlss_picked && !p.fsr_picked && !p.xess_picked && !p.streamline));
+        assert!(plan(Pick::Xess, false, Pick::Default, false, None).and_the_rest(None).xess_picked);
+    }
+
+    #[test]
+    fn what_failed_today_or_was_declined_waits_unless_it_is_picked() {
+        let hour = std::time::Duration::from_secs(3600);
+        assert!(fetches_now(None, None, false) && fetches_now(None, Some(25 * hour), false) && fetches_now(None, Some(hour), true));
+        assert!(!fetches_now(None, Some(hour), false));
+        let no = declined_text("get-fsr", false);
+        assert!(!fetches_now(Some(&no), None, false) && fetches_now(Some(&no), None, true));
+    }
 
     #[test]
     fn with_no_console_under_wine_the_offer_asks_in_a_box() {

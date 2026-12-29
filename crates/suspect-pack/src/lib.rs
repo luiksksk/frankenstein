@@ -37,6 +37,10 @@ pub struct Card {
     pub amd: bool,
     /// AMD's cards of the RX 6000 kind ([`is_rdna2`]), whose driver wants other care than the later ones' (`emit::set_radeon`).
     pub rdna2: bool,
+    /// Those of the RX 7000 kind ([`is_rdna3`]), with AMD's own driver.
+    pub rdna3: bool,
+    /// One of Intel's with Intel's own driver (`emit::set_intel`): not under Wine.
+    pub intel: bool,
     /// The most lanes of a wave.
     pub lanes: u32,
     /// It traces rays out of ordinary programs (DXR 1.1). Else no program for it does: every ray hits nothing.
@@ -51,6 +55,8 @@ const NO_RAYS: &str = "-without-rays";
 const NO_MESH: &str = "-without-mesh";
 /// What stands behind the lanes of AMD's, by [`Card::rdna2`]. (Programs made before there were two kinds had nothing there: they are made again.)
 const RDNA2: &str = "-rdna2";
+/// (RX 7000 cards were `-later` until there was care for them alone.)
+const RDNA3: &str = "-rdna3";
 const LATER: &str = "-later";
 
 /// Whether AMD's card with this number is of the RX 6000 kind, those inside a processor among them. (0x73f0 lies between them and is a later one.)
@@ -60,11 +66,17 @@ pub fn is_rdna2(device: u32) -> bool {
         | 0x6600..=0x6fff | 0x7310..=0x7362 | 0x15dd | 0x15d8 | 0x15e7 | 0x1636 | 0x1638 | 0x164c)
 }
 
+/// Whether AMD's card with this number is of the RX 7000 kind. Those inside a processor that have the same driver paths go with them: the Radeon 740M
+/// to 780M, 840M to 890M and the 8000S. (From Mandy, NOTICE.md.)
+pub fn is_rdna3(device: u32) -> bool {
+    matches!(device, 0x7440..=0x749f | 0x73f0 | 0x15bf | 0x15c8 | 0x164f | 0x1900 | 0x1901 | 0x150e | 0x1586 | 0x1114 | 0x1902)
+}
+
 impl std::fmt::Display for Card {
-    /// One word, for the name of a file: `nvidia-32`, `amd-64-rdna2`.
+    /// One word, for the name of a file: `nvidia-32`, `amd-64-rdna2`, `intel-32`. (Intel's were `other` until there was care for them.)
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let maker = if self.nvidia { "nvidia" } else if self.amd { "amd" } else { "other" };
-        let kind = if !self.amd { "" } else if self.rdna2 { RDNA2 } else { LATER };
+        let maker = if self.nvidia { "nvidia" } else if self.amd { "amd" } else if self.intel { "intel" } else { "other" };
+        let kind = if !self.amd { "" } else if self.rdna2 { RDNA2 } else if self.rdna3 { RDNA3 } else { LATER };
         write!(f, "{maker}-{}{kind}{}{}", self.lanes, if self.rays { "" } else { NO_RAYS }, if self.mesh { "" } else { NO_MESH })
     }
 }
@@ -76,13 +88,15 @@ impl std::str::FromStr for Card {
         let (word, mesh) = word.strip_suffix(NO_MESH).map_or((word, true), |word| (word, false));
         let (word, rays) = word.strip_suffix(NO_RAYS).map_or((word, true), |word| (word, false));
         let (word, rdna2) = word.strip_suffix(RDNA2).map_or((word, false), |word| (word, true));
+        let (word, rdna3) = word.strip_suffix(RDNA3).map_or((word, false), |word| (word, true));
         let (word, later) = word.strip_suffix(LATER).map_or((word, false), |word| (word, true));
         let (maker, lanes) = word.split_once('-').ok_or(())?;
-        if (maker == "amd") != (rdna2 || later) || rdna2 && later {
+        if usize::from(maker == "amd") != [rdna2, rdna3, later].into_iter().filter(|kind| *kind).count() {
             return Err(());
         }
         let lanes = lanes.parse().map_err(|_| ())?;
-        matches!(maker, "nvidia" | "amd" | "other").then_some(Self { nvidia: maker == "nvidia", amd: maker == "amd", rdna2, lanes, rays, mesh }).ok_or(())
+        let card = Self { nvidia: maker == "nvidia", amd: maker == "amd", rdna2, rdna3, intel: maker == "intel", lanes, rays, mesh };
+        matches!(maker, "nvidia" | "amd" | "intel" | "other").then_some(card).ok_or(())
     }
 }
 
@@ -233,7 +247,11 @@ pub fn set_card(card: Card) {
     emit::set_no_root_lists();
     emit::set_host_nvidia(card.nvidia);
     emit::set_host_amd(card.amd);
-    emit::set_radeon(card.amd.then_some(if card.rdna2 { emit::Radeon::Rdna2 } else { emit::Radeon::Later }));
+    let radeon = if card.rdna2 { emit::Radeon::Rdna2 } else if card.rdna3 { emit::Radeon::Rdna3 } else { emit::Radeon::Later };
+    emit::set_radeon(card.amd.then_some(radeon));
+    emit::set_intel(card.intel);
+    // (Intel's Arc A series has none, and refuses every program that asks for them.)
+    emit::set_host_sparing_barycentrics(!card.nvidia && !card.amd);
     emit::set_host_max_wave(card.lanes);
     // (Compared with a ready pack's on this kind of card alone.)
     emit::set_lean(card.nvidia);
@@ -276,9 +294,39 @@ const IDLE_READS: [u64; 26] = [
     0xb208_a056_b297_b48d, 0xc41e_e784_53b1_eed8,
 ];
 
-/// Runs `f` with the rules for program `hash` alone.
+/// Programs that count in a table's buffer of 32-bit integers which they also read by its format (`emit::with_typed_counts`): the renderer's view
+/// of such a buffer is a typed one, and what a card does at a raw count through that is its own affair. Among them are all the shadow mask
+/// builders, which count the rays they ask for: most once for a tile; those of [`IDLE_READS`] that look the hair up in the picture once for every
+/// light, and a card stopped for good in one of them with that rule too.
+const COUNTS: [u64; 29] = [
+    0x002e_93a6_cc2a_a355, 0x07c9_3bfb_77fe_cebb, 0x0a5e_cfee_6b79_e13b, 0x0e64_f14f_ae06_0d04, 0x12b0_005a_30bc_18a9, 0x208e_39fa_fbdf_639d,
+    0x2889_c213_28c6_9e58, 0x29cb_081b_31c4_db70, 0x321c_c098_721d_9ca3, 0x3a3c_2b3f_2364_d207, 0x4760_8b6c_1315_2cd1, 0x4e81_6e1e_f600_ddcf,
+    0x559d_9f01_84e1_5fe3, 0x5a51_983c_7d66_607b, 0x5cf0_0dc3_9042_edaf, 0x5ff1_c28e_b259_04c0, 0x68c2_568a_d0d4_f2eb, 0x715d_a27a_0501_263f,
+    0x888a_f37a_584a_cf98, 0x96cc_b14e_f981_fd85, 0x9db6_8c45_6da0_163f, 0xb53d_d5ba_ea7a_c7da, 0xba8d_7e91_86d1_3c60, 0xbc76_c37f_9fa3_672b,
+    0xd1cd_aec0_1e13_4e40, 0xdbdb_f362_9872_7135, 0xe4a6_014f_583d_79c2, 0xe6ac_855a_4cdd_b16d, 0xeb9a_057a_81d1_8c42,
+];
+
+/// Programs in which the two halves of a console wave go by one answer where they load for themselves what a branch asks and wait for each other
+/// behind it (`emit::with_agreed_branches`): the shadow mask builders, which go through the list of lights. The title's processor writes one of two
+/// such lists while the card may still read the other, and a half that found another number there than its other half left that waiting for good.
+const AGREED: [u64; 5] =
+    [0x0a5e_cfee_6b79_e13b, 0x12b0_005a_30bc_18a9, 0x2889_c213_28c6_9e58, 0x888a_f37a_584a_cf98, 0xbc76_c37f_9fa3_672b];
+
+/// The program that puts freed places of the visibility heap together, both builds of it. It goes as many rounds as the number of its lists has
+/// bits, with a wait of the whole group in each, and takes that number from the frame's constants without a look: of 0 the lowest set bit is -1,
+/// and it goes 4,294,967,295 rounds. No card gets through with that. (`emit::with_first_bits_of_nothing`: none then, and there is nothing to do.)
+const ROUNDS: [u64; 2] = [0x8bb2_72e7_63f7_6148, 0x91ca_f91c_fd11_d512];
+
+/// The program that writes the light grid, by the view's true size now (the converter's own rules: `by_hash/code.rs`, "Light grid").
+const GRID: u64 = 0x5ad3_a82b_1c3c_c63a;
+
+/// Runs `f` with the rules for program `hash` alone. (All but the first from Mandy: NOTICE.md.)
 fn by_program<R>(hash: u64, f: impl FnOnce() -> R) -> R {
-    emit::with_idle_lds_reads(IDLE_READS.contains(&hash), f)
+    emit::with_idle_lds_reads(IDLE_READS.contains(&hash), || {
+        emit::with_typed_counts(COUNTS.contains(&hash), || {
+            emit::with_agreed_branches(AGREED.contains(&hash), || emit::with_first_bits_of_nothing(ROUNDS.contains(&hash), f))
+        })
+    })
 }
 
 /// The program with a group's wait in a loop its lanes leave one after the other (`emit::with_own_turns`): the projected decals' tiles.
@@ -286,7 +334,7 @@ const TURNS: u64 = 0x1f1f_bd86_759b_3da2;
 
 /// Whether the converter makes program `hash` otherwise than for the pack of the version before, beside the [`changed`] ones.
 fn anew(hash: u64) -> bool {
-    hash == TURNS || IDLE_READS.contains(&hash)
+    COUNTS.contains(&hash) || AGREED.contains(&hash) || ROUNDS.contains(&hash) || hash == GRID
 }
 
 /// Whether program `hash` has a raw form: for Ray Reconstruction, which wants every ray of a frame as it is, the reflections' rays get numbers of
@@ -814,7 +862,8 @@ pub fn make<C: AsRef<[u8]> + Sync>(
     check: Check<'_>,
     tell: &dyn Fn(u64, u64),
 ) -> Result<Went, String> {
-    let before = before.and_then(|path| Before::open(path).ok());
+    // (What the converter does for the other makers' cards changed in most of their programs.)
+    let before = before.filter(|_| card.nvidia).and_then(|path| Before::open(path).ok());
     // (The others' programs do not depend on it.)
     let behind = if card.nvidia {
         let containers: Vec<(u64, &[u8])> = containers.iter().map(|c| (c.0, c.1.as_ref())).collect();
@@ -971,12 +1020,12 @@ fn make_of<C: AsRef<[u8]> + Sync>(
 mod tests {
     use super::*;
 
-    const CARD: Card = Card { nvidia: true, amd: false, rdna2: false, lanes: 32, rays: true, mesh: true };
+    const CARD: Card = Card { nvidia: true, amd: false, rdna2: false, rdna3: false, intel: false, lanes: 32, rays: true, mesh: true };
     const AMDS: Card = Card { nvidia: false, amd: true, lanes: 64, ..CARD };
 
     #[test]
     fn a_kind_of_card_is_one_word() {
-        let all = [CARD, AMDS, Card { rdna2: true, ..AMDS }, Card { nvidia: false, lanes: 16, ..CARD }];
+        let all = [CARD, AMDS, Card { rdna2: true, ..AMDS }, Card { rdna3: true, ..AMDS }, Card { nvidia: false, intel: true, ..CARD }, Card { nvidia: false, lanes: 16, ..CARD }];
         let all = all.into_iter().chain(all.map(|card| Card { rays: false, ..card }));
         for card in all.flat_map(|card| [card, Card { mesh: false, ..card }]) {
             assert_eq!(card.to_string().parse(), Ok(card));
@@ -984,7 +1033,7 @@ mod tests {
         // (The name of the files that are there already.)
         assert_eq!((CARD.to_string(), Card { rays: false, ..CARD }.to_string()), ("nvidia-32".into(), "nvidia-32-without-rays".into()));
         assert_eq!("".parse::<Card>(), Err(()));
-        for no in ["matrox-32", "amd-64", "nvidia-32-rdna2", "amd-64-later-rdna2"] {
+        for no in ["matrox-32", "amd-64", "nvidia-32-rdna2", "amd-64-later-rdna2", "amd-64-rdna3-rdna2", "intel-32-rdna3"] {
             assert_eq!(no.parse::<Card>(), Err(()), "{no}");
         }
         assert_eq!(Card { rdna2: true, rays: false, ..AMDS }.to_string(), "amd-64-rdna2-without-rays");
@@ -1000,6 +1049,9 @@ mod tests {
     fn the_cards_of_the_older_kind_are_known() {
         // (RX 6750 XT, 6600, 6650 XT, 6500; then RX 7900 XTX, 7600M XT, 9070 XT, 9060 XT.)
         assert_eq!([0x73df, 0x73ff, 0x73ef, 0x743f, 0x744c, 0x73f0, 0x7550, 0x7590].map(is_rdna2), [true, true, true, true, false, false, false, false]);
+        assert_eq!([0x73df, 0x73ff, 0x73ef, 0x743f, 0x744c, 0x73f0, 0x7550, 0x7590].map(is_rdna3), [false, false, false, false, true, true, false, false]);
+        // (RX 7600 and 7800 XT; the 780M; none is of two kinds.)
+        assert!([0x7480, 0x747e, 0x15bf].into_iter().all(is_rdna3) && (0..0x1_0000).all(|n| !(is_rdna2(n) && is_rdna3(n))));
     }
 
     struct Folder(PathBuf);
@@ -1149,9 +1201,10 @@ mod tests {
             let before = Before::open(&old).unwrap();
             [1, 2, 3, 4, 5, 6, 7, 0x002e_93a6_cc2a_a355, TURNS, IDLE_READS[0]].map(|hash| before.has(hash, behind && matches!(hash, 2..=4 | 7)).map_or(0, |made| made.len()))
         };
-        assert_eq!(taken(true), [1, 0, 2, 0, 1, 0, 0, 0, 0, 0]);
+        // (The last two are as every pack of ours has had them.)
+        assert_eq!(taken(true), [1, 0, 2, 0, 1, 0, 0, 0, 1, 1]);
         // Of another card's, or behind no mesh program: as they were.
-        assert_eq!(taken(false), [1, 2, 2, 0, 1, 0, 1, 0, 0, 0]);
+        assert_eq!(taken(false), [1, 2, 2, 0, 1, 0, 1, 0, 1, 1]);
         // Into the new pack, as they stood there; what is not there is made (here: of no container).
         let (next, out) = (at.0.join("next"), at.0.join("new.pack"));
         std::fs::create_dir_all(&next).unwrap();

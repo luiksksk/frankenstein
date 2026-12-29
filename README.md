@@ -75,7 +75,7 @@ O programa não tem telemetria e não envia dados seus. Ele acessa a internet pa
 
 ### Números medidos
 
-RTX 3060 12 GB, Ryzen 5 5600GT, 16 GB de RAM, 1920x1080 com DLSS *Ultra Quality* (77% da resolução), ray tracing no baixo. Voltas de 1 minuto pela mesma rua: as de dia e de noite logo depois de uma instalação do zero, e as com chuva em outra sessão, com a chuva travada do começo ao fim. São quadros feitos pelo jogo, **sem contar quadros gerados**.
+RTX 3060 12 GB, Ryzen 5 5600GT, 16 GB de RAM, 1920x1080 com DLSS *Ultra Quality* (77% da resolução), ray tracing no baixo. **As opções eram de um perfil ajustado à mão, não as de fábrica:** pedestres e trânsito em 10%, grama a 25% da distância, sombras no alto, árvores e partículas no baixo. Com a rua cheia, o FPS cai. Voltas de 1 minuto pela mesma rua: as de dia e de noite logo depois de uma instalação do zero, e as com chuva em outra sessão, com a chuva travada do começo ao fim. São quadros feitos pelo jogo, **sem contar quadros gerados**.
 
 | Volta | FPS médio | Quadros acima de 100 ms |
 |---|---|---|

@@ -829,29 +829,16 @@ pub(crate) mod window {
         }
     }
 
-    /// The upper of the two pieces of Suspect's S, as the launcher's `s.svg` has it in a box 42 by 46: where it starts, then its sides, each
-    /// two handles and an end (a straight side has its ends for handles). The lower piece is this one turned half round the box's middle.
-    const S_PIECE: [[f32; 2]; 19] = [
-        [41.0, 4.0],
-        [35.0, -1.0],
-        [16.0, -1.0],
-        [7.0, 9.0],
-        [0.0, 17.0],
-        [4.0, 22.0],
-        [12.0, 24.0],
-        [12.0, 24.0],
-        [30.0, 19.0],
-        [30.0, 19.0],
-        [30.0, 19.0],
-        [20.0, 16.0],
-        [20.0, 16.0],
-        [16.0, 14.4],
-        [19.0, 11.0],
-        [25.0, 10.0],
-        [29.0, 9.0],
-        [33.0, 9.0],
-        [38.0, 10.0],
+    /// The project's sign, an F of four pieces with seams between them, in a box of 42 by 46.
+    #[rustfmt::skip]
+    const SIGN_PIECES: [[[f32; 2]; 4]; 4] = [
+        [[7.0, 1.0], [18.0, 1.0], [18.0, 22.5], [7.0, 20.0]],
+        [[7.0, 23.5], [18.0, 26.0], [18.0, 45.0], [7.0, 45.0]],
+        [[21.0, 1.0], [39.0, 1.0], [37.5, 12.0], [21.0, 12.0]],
+        [[21.0, 18.0], [34.0, 19.0], [34.0, 29.0], [21.0, 29.0]],
     ];
+    /// Its green.
+    pub(crate) const SIGN_GREEN: Rgb = (0x9A, 0xDC, 0x76);
 
     /// `colour` over the pixel `under`, as much of it as `cover` (0 to 1).
     fn over(under: u32, colour: Rgb, cover: f32) -> u32 {
@@ -966,33 +953,12 @@ pub(crate) mod window {
             self.round([scaled(MARGIN) as f32, y, scaled(WIDTH - MARGIN) as f32, y + 1.0], 0.0, None, |_, _| colour);
         }
 
-        /// Suspect's S in the box `at` (pixels), soft-edged: its two pieces' sides as short straight ones, and of each row of pixels what
-        /// lies between them.
-        pub(crate) fn s(&mut self, at: [f32; 4], colour: Rgb) {
-            const STEPS: usize = 12;
+        /// The sign in the box `at` (pixels), soft-edged: its pieces' sides, and of each row of pixels what lies between them.
+        pub(crate) fn sign(&mut self, at: [f32; 4], colour: Rgb) {
             const ROWS: usize = 4;
             let [l, t, r, b] = at;
-            let place = |[x, y]: [f32; 2], turned: bool| {
-                let (x, y) = if turned { (42.0 - x, 46.0 - y) } else { (x, y) };
-                (l + x / 42.0 * (r - l), t + y / 46.0 * (b - t))
-            };
-            let mut sides = Vec::new();
-            for turned in [false, true] {
-                let first = place(S_PIECE[0], turned);
-                let mut from = first;
-                for curve in S_PIECE[1..].chunks_exact(3) {
-                    let (start, c1, c2, end) = (from, place(curve[0], turned), place(curve[1], turned), place(curve[2], turned));
-                    for i in 1..=STEPS {
-                        let u = i as f32 / STEPS as f32;
-                        let v = 1.0 - u;
-                        let on = |a: f32, b: f32, c: f32, d: f32| v * v * v * a + 3.0 * v * v * u * b + 3.0 * v * u * u * c + u * u * u * d;
-                        let to = (on(start.0, c1.0, c2.0, end.0), on(start.1, c1.1, c2.1, end.1));
-                        sides.push((from, to));
-                        from = to;
-                    }
-                }
-                sides.push((from, first));
-            }
+            let place = |[x, y]: [f32; 2]| (l + x / 42.0 * (r - l), t + y / 46.0 * (b - t));
+            let sides: Vec<_> = SIGN_PIECES.iter().flat_map(|piece| (0..4).map(move |i| (place(piece[i]), place(piece[(i + 1) % 4])))).collect();
             let (w, h) = (self.w, self.h);
             let pixels = self.pixels();
             let (x0, x1) = ((l.floor() as i32).max(0), (r.ceil() as i32).min(w));
@@ -1134,7 +1100,7 @@ pub(crate) mod window {
         // Deep black running into night blue.
         c.ground(THEME.ink, THEME.night);
         // The S, whose window it is, and at the right its build; a rule under them.
-        c.s(spot([MARGIN, HEAD[0], MARGIN + 20, HEAD[1]]), THEME.white);
+        c.sign(spot([MARGIN, HEAD[0], MARGIN + 20, HEAD[1]]), SIGN_GREEN);
         text(c, NAME, [MARGIN + 30, HEAD[0], right, HEAD[1]], TINY, true, THEME.text, DT_LEFT | DT_VCENTER, 2);
         text(c, crate::header::build_name(), [MARGIN, HEAD[0], right, HEAD[1]], TINY, false, THEME.dim, DT_RIGHT | DT_VCENTER, 0);
         c.rule(RULE, THEME.line);

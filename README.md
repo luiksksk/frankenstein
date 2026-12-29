@@ -55,7 +55,7 @@ Existem ports falsos e comentários com comandos maliciosos circulando. Para nã
 Get-FileHash .\frankenstein.exe -Algorithm SHA256
 ```
 
-Código da versão 0.1.0: `1cca596492ea3dd443ec47073991b7e250474a9cc2362912c4eb0fcada0e8ff7`
+Código da versão 0.1.0: `3eef2414ed5e86bb62698fc2b7b7a21574954489398d3ad021260f051364ff2f`
 
 - **Segunda opinião:** você pode enviar o arquivo ao [VirusTotal](https://www.virustotal.com/). Um ou outro antivírus pode dar alarme falso, porque o programa não tem assinatura digital e troca o próprio arquivo ao atualizar.
 

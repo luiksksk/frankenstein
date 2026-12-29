@@ -11,6 +11,7 @@
 > - The launcher asks this project's GitHub page whether there is a newer version, and puts it in its own place if the player says yes (`apps/suspect/src/update.rs`).
 > - Before play only the pipelines runs usually draw with are made; the rest follows after the game is closed (`render/prepare.rs`, `apps/suspect/src/native/prepare.rs`).
 > - The addresses below 2 GiB that constants need are taken at the very start of the game's program, before the driver can fill them, and no heap is made when they are used up (`render/space.rs`, `start.rs`): with too few of them the game ran at two thirds of its speed.
+> - The sign in the FPS counter, the menu and the windows is this project's (`dfont.rs`, `preload_ui.rs`).
 > - For tests: a scene step that moves the player along a path, and a census of textures.
 >
 > What follows is Suspect Native's own notice, unchanged.

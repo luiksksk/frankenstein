@@ -108,12 +108,12 @@ pub(super) const KNOB_RING: Rgb = (0x13, 0x2F, 0x52);
 pub(super) const WARNING: Rgb = (0xF2, 0xD2, 0x9B);
 pub(super) const ERROR: Rgb = (0xF2, 0xA0, 0xA8);
 
-// The signature: the small S of two pieces.
+// The signature: the small F of four pieces.
 
 /// Flat, up to 24 lines of 1080 high.
-pub(super) const SIGNATURE: Rgb = TEXT_MAIN;
-/// From 32 lines on: down it and a little to the right, the launcher's metal in three steps.
-pub(super) const SIGNATURE_RUN: [Rgb; 3] = [(0xFF, 0xFF, 0xFF), (0xC1, 0xD5, 0xEF), (0xF8, 0xFA, 0xFF)];
+pub(super) const SIGNATURE: Rgb = (0x9A, 0xDC, 0x76);
+/// From 32 lines on: down it and a little to the right, three greens.
+pub(super) const SIGNATURE_RUN: [Rgb; 3] = [(0xB8, 0xE6, 0x94), (0x86, 0xC8, 0x68), (0x62, 0xA8, 0x56)];
 
 // The same over glass, for a canvas that knows no parts.
 

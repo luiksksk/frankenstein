@@ -947,23 +947,17 @@ impl Round {
     }
 }
 
-/// The S as the launcher draws it (`s.svg`, 42 by 46): its upper piece, the curves as short lines. The lower one is the same turned half
-/// round about the middle.
+/// The project's sign, an F put together from four pieces with seams between them (42 by 46): the stem's two, the upper arm, the lower one.
 const SIGNATURE_BOX: (f32, f32) = (42.0, 46.0);
 #[rustfmt::skip]
-const SIGNATURE_UPPER: [(f32, f32); 51] = [
-    (41.000, 4.000), (39.242, 2.857), (37.023, 1.940), (34.422, 1.266), (31.519, 0.852), (28.393, 0.716),
-    (25.125, 0.875), (21.795, 1.347), (18.481, 2.148), (15.266, 3.297), (12.227, 4.810), (9.445, 6.705),
-    (7.000, 9.000), (5.475, 10.938), (4.384, 12.750), (3.703, 14.438), (3.407, 16.000), (3.473, 17.437),
-    (3.875, 18.750), (4.590, 19.938), (5.593, 21.000), (6.859, 21.938), (8.366, 22.750), (10.087, 23.438),
-    (12.000, 24.000), (30.000, 19.000), (20.000, 16.000), (19.144, 15.565), (18.565, 15.069), (18.250, 14.528),
-    (18.185, 13.956), (18.356, 13.366), (18.750, 12.775), (19.352, 12.196), (20.148, 11.644), (21.125, 11.134),
-    (22.269, 10.681), (23.565, 10.298), (25.000, 10.000), (26.001, 9.771), (27.005, 9.583), (28.016, 9.438),
-    (29.037, 9.333), (30.072, 9.271), (31.125, 9.250), (32.198, 9.271), (33.296, 9.333), (34.422, 9.438),
-    (35.579, 9.583), (36.770, 9.771), (38.000, 10.000),
+const SIGNATURE_PIECES: [&[(f32, f32)]; 4] = [
+    &[(7.0, 1.0), (18.0, 1.0), (18.0, 22.5), (7.0, 20.0)],
+    &[(7.0, 23.5), (18.0, 26.0), (18.0, 45.0), (7.0, 45.0)],
+    &[(21.0, 1.0), (39.0, 1.0), (37.5, 12.0), (21.0, 12.0)],
+    &[(21.0, 18.0), (34.0, 19.0), (34.0, 29.0), (21.0, 29.0)],
 ];
 
-/// How wide the S is when it is so high.
+/// How wide the sign is when it is so high.
 pub(in crate::panels) fn signature_width(high: f32) -> f32 {
     high * SIGNATURE_BOX.0 / SIGNATURE_BOX.1
 }
@@ -1171,8 +1165,8 @@ pub(in crate::panels) trait Shapes {
         self.round_down((x - half, y - half, x + half, y + half), half, colour, colour, 1.0, 1.0);
     }
 
-    /// The signature: the small S of two pieces, `high` pixels high and [`signature_width`] wide, its upper left corner at `(x0, y0)`.
-    /// In `flat`; or (none) in the launcher's metal, running down it and a little to the right, which the look has from 32 units on.
+    /// The signature: the small F of four pieces, `high` pixels high and [`signature_width`] wide, its upper left corner at `(x0, y0)`.
+    /// In `flat`; or (none) in three greens, running down it and a little to the right, which the look has from 32 units on.
     /// Not under 14 units, and with a quarter of its width free on each side.
     fn signature(&mut self, (x0, y0): (f32, f32), high: f32, flat: Option<Rgb>) {
         /// How many lines are looked at in each row of pixels.
@@ -1182,8 +1176,7 @@ pub(in crate::panels) trait Shapes {
         }
         let scale = high / SIGNATURE_BOX.1;
         let wide = SIGNATURE_BOX.0 * scale;
-        let upper = SIGNATURE_UPPER.map(|(x, y)| (x0 + x * scale, y0 + y * scale));
-        let lower = SIGNATURE_UPPER.map(|(x, y)| (x0 + (SIGNATURE_BOX.0 - x) * scale, y0 + (SIGNATURE_BOX.1 - y) * scale));
+        let pieces = SIGNATURE_PIECES.map(|piece| piece.iter().map(|(x, y)| (x0 + x * scale, y0 + y * scale)).collect::<Vec<_>>());
         let (buf, w, h) = self.raw();
         let (xa, xb) = (x0.floor().max(0.0) as usize, ((x0 + wide).ceil().max(0.0) as usize).min(w));
         let (ya, yb) = (y0.floor().max(0.0) as usize, ((y0 + high).ceil().max(0.0) as usize).min(h));
@@ -1193,7 +1186,7 @@ pub(in crate::panels) trait Shapes {
         let colour = |x: f32, y: f32| match flat {
             Some(colour) => colour,
             None => {
-                // (The launcher's runs from the upper left corner towards 0.28 across and 1 down of the S's own box.)
+                // (From the upper left corner towards 0.28 across and 1 down of the sign's own box.)
                 let along = (((x - x0) / wide * 0.28 + (y - y0) / high) / (0.28 * 0.28 + 1.0)).clamp(0.0, 1.0) * 2.0;
                 let [first, second, third] = look::SIGNATURE_RUN;
                 if along < 1.0 { mix(first, second, along) } else { mix(second, third, along - 1.0) }
@@ -1205,7 +1198,7 @@ pub(in crate::panels) trait Shapes {
             for line in 0..LINES {
                 let y = py as f32 + (line as f32 + 0.5) / LINES as f32;
                 crossed.clear();
-                for piece in [&upper, &lower] {
+                for piece in &pieces {
                     for (i, a) in piece.iter().enumerate() {
                         let b = piece[(i + 1) % piece.len()];
                         if (a.1 <= y) != (b.1 <= y) {
@@ -1513,34 +1506,29 @@ mod tests {
     }
 
     #[test]
-    fn the_signature_is_the_launchers_s() {
-        // Four times the drawing, which is 42 by 46: its two pieces cover 462.28 of that each, from 1 to 41 across, and are each other
-        // turned half round.
+    fn the_signature_is_an_f_of_four_pieces() {
+        // Four times the drawing, which is 42 by 46: its pieces cover 771.75 of that, from 7 to 39 across.
         let (high, black) = (184.0, (0, 0, 0));
         assert_eq!(signature_width(high), 168.0);
         let mut canvas = Canvas::new(176, 192).unwrap();
         canvas.clear(black);
         canvas.signature((4.0, 4.0), high, Some((255, 255, 255)));
         let lit: f32 = (0..192).flat_map(|y| (0..176).map(move |x| (x, y))).map(|(x, y)| f32::from(canvas.pixel(x, y).0) / 255.0).sum();
-        let drawing = 2.0 * 462.28 * 16.0;
+        let drawing = 771.75 * 16.0;
         assert!((lit - drawing).abs() < drawing * 0.005, "{lit} {drawing}");
         let (from, to) = drawn(&canvas, black);
-        assert!(from.abs_diff(8) <= 1 && to.abs_diff(168) <= 1, "{from} {to}");
-        for (x, y) in (0..192).flat_map(|y| (0..176).map(move |x| (x, y))) {
-            let (here, there) = (canvas.pixel(x, y).0, canvas.pixel(175 - x, 191 - y).0);
-            assert!(here.abs_diff(there) <= 2, "{x} {y}: {here} {there}");
-        }
-        // Inside the upper piece and the lower; between them and in the corners, nothing.
-        assert_eq!([canvas.pixel(84, 28), canvas.pixel(92, 164)], [(255, 255, 255); 2]);
-        assert_eq!([canvas.pixel(5, 5), canvas.pixel(170, 186), canvas.pixel(124, 64), canvas.pixel(51, 127)], [black; 4]);
-        // In metal it runs down from white through the blue to cold white.
+        assert!(from.abs_diff(32) <= 1 && to.abs_diff(160) <= 1, "{from} {to}");
+        // Inside each of the pieces; in the seams, between the arms and in the corners, nothing.
+        assert_eq!([(52, 44), (52, 144), (124, 28), (116, 100)].map(|(x, y)| canvas.pixel(x, y)), [(255, 255, 255); 4]);
+        assert_eq!([(82, 28), (82, 100), (124, 64), (156, 164), (5, 5)].map(|(x, y)| canvas.pixel(x, y)), [black; 5]);
+        // In its greens it runs down from the light one through the middle to the dark.
         canvas.clear(black);
         canvas.signature((4.0, 4.0), high, None);
         let [first, second, third] = look::SIGNATURE_RUN;
         let near = |a: Rgb, b: Rgb| a.0.abs_diff(b.0) <= 3 && a.1.abs_diff(b.1) <= 3 && a.2.abs_diff(b.2) <= 3;
-        assert!(near(canvas.pixel(84, 28), mix(first, second, 0.49)), "{:?}", canvas.pixel(84, 28));
-        assert!(near(canvas.pixel(92, 164), mix(second, third, 0.885)), "{:?}", canvas.pixel(92, 164));
-        // And small it is still two pieces: at 14 pixels something is drawn in its upper half and its lower, and it does not fill its box.
+        assert!(near(canvas.pixel(124, 28), mix(first, second, 0.62)), "{:?}", canvas.pixel(124, 28));
+        assert!(near(canvas.pixel(52, 144), mix(second, third, 0.566)), "{:?}", canvas.pixel(52, 144));
+        // And small it is still more than a block: at 14 pixels something is drawn in its upper half and its lower, and it does not fill its box.
         canvas.clear(black);
         canvas.signature((4.0, 4.0), 14.0, Some((255, 255, 255)));
         let lit = |rows: std::ops::Range<u32>| rows.flat_map(|y| (4..17).map(move |x| (x, y))).map(|(x, y)| u32::from(canvas.pixel(x, y).0)).sum::<u32>();

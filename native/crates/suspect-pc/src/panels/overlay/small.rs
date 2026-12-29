@@ -75,7 +75,7 @@ impl Said {
         let mut drawn = Vec::new();
         let sign = pen.sign(SIGN * k);
         let mut x = PAD[0] * k;
-        drawn.push(([x.round() as i32, ((high as f32 - SIGN * k) / 2.0).round() as i32], sign, theme::TEXT_MAIN, NAME));
+        drawn.push(([x.round() as i32, ((high as f32 - SIGN * k) / 2.0).round() as i32], sign, theme::SIGNATURE, NAME));
         x += dfont::signature_width(SIGN * k) + 7.0 * k;
         let name = pen.write(ENGINE, NAME * k, false, "");
         let named = name.wide;
@@ -223,7 +223,7 @@ impl Pen {
         Ok(Pen { canvas: Canvas::new(Self::ROOM.map(|n| n as usize))?, fonts: Vec::new() })
     }
 
-    /// The signature, so high: the small S of two pieces.
+    /// The signature, so high: the small F of four pieces.
     fn sign(&mut self, high: f32) -> Mask {
         let size = [dfont::signature_width(high).ceil() as u32 + 1, high.ceil() as u32 + 1];
         let mut texels = vec![0u32; (size[0] * size[1]) as usize];

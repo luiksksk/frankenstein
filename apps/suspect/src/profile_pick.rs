@@ -288,7 +288,7 @@ impl Drop for LaunchGuard {
 #[cfg(windows)]
 mod window {
     use super::sound::{self, Cue};
-    use crate::preload_ui::window::{Canvas, Rgb, THEME, col, font_of, icons, wide};
+    use crate::preload_ui::window::{Canvas, Rgb, SIGN_GREEN, THEME, col, font_of, icons, wide};
     use super::{After, State, Step, avatar, hint, initial, key_step, scene};
     use suspect_gpu::overlay::perf::STARTUP_PRESENT;
     use suspect_hle::profiles::Profile;
@@ -456,11 +456,11 @@ mod window {
             right: x + r,
             bottom: y + r,
         };
-        // Whose screen it is: the S and the name, as at the top of the preparation's window.
+        // Whose screen it is: the sign and the name, as at the top of the preparation's window.
         let (left, head) = (w / 22, h / 13);
         let (sign, high) = ([left, head - px(15.)], px(30.));
         let [x, y] = sign.map(|v| v as f32);
-        c.s([x, y, x + high as f32 * 42. / 46., y + high as f32], THEME.white);
+        c.sign([x, y, x + high as f32 * 42. / 46., y + high as f32], SIGN_GREEN);
         let name = RECT { left: left + px(42.), ..line(head, px(40.)) };
         text(c, "FRANKENSTEIN", name, 16. * sc, true, THEME.text, false, 2. * sc);
         if let Some(start) = scene.launch {

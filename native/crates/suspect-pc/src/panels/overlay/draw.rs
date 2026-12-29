@@ -18,6 +18,7 @@ pub(super) mod theme {
     use crate::panels::theme::{self as look, rgb};
     /// Under a graph and under a bar.
     pub const GLASS_LOW: Colour = rgb(look::GLASS_LOW);
+    pub const SIGNATURE: Colour = rgb(look::SIGNATURE);
     pub const SEPARATOR: Colour = rgb(look::SEPARATOR);
     /// Ice blue: on, ready, generated, a graph's line. And its deeper tone.
     pub const ACCENT: Colour = rgb(look::ACCENT);
@@ -189,7 +190,7 @@ impl Sheet {
         }
     }
 
-    /// The signature, the small S of two pieces, so high and with its upper left corner there. How wide it is.
+    /// The signature, the small F of four pieces, so high and with its upper left corner there. How wide it is.
     pub(super) fn signature(&mut self, [x, y]: [f32; 2], high: f32) -> f32 {
         if let Some(mut shapes) = self.shapes() {
             shapes.signature((x, y), high, Some(look::SIGNATURE));

@@ -163,7 +163,7 @@ pub(super) struct Run {
 }
 
 impl Run {
-    pub(super) fn new(before: Open, fronts: Open, place: &mut Place, barriers: u64) -> Run {
+    pub(super) fn new(room: &Room, before: Open, fronts: Open, place: &mut Place, barriers: u64) -> Run {
         if place.runs == RUNS || place.slots + SLOTS / 8 > SLOTS {
             *place = Place::default();
         }
@@ -172,6 +172,7 @@ impl Run {
         // (The fronts need the arguments and the places that are written before them.)
         // SAFETY: an open list of ours.
         unsafe {
+            super::older::arguments(&fronts.list, &room.memory);
             waits(
                 &fronts.list,
                 &[
@@ -189,24 +190,26 @@ impl Run {
     }
 }
 
-/// The first thing in the list with the draws of a run: what the groups wrote is there.
-///
-/// # Safety
-/// An open list of ours, which runs behind the fronts'.
-pub(super) unsafe fn wait_for_groups(list: &ID3D12GraphicsCommandList7) {
-    // SAFETY: the caller's.
-    unsafe {
-        waits(
-            list,
-            &[
-                [D3D12_BARRIER_SYNC_COMPUTE_SHADING.0, D3D12_BARRIER_SYNC_VERTEX_SHADING.0, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS.0, D3D12_BARRIER_ACCESS_SHADER_RESOURCE.0],
-                [D3D12_BARRIER_SYNC_COMPUTE_SHADING.0, D3D12_BARRIER_SYNC_EXECUTE_INDIRECT.0, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS.0, D3D12_BARRIER_ACCESS_INDIRECT_ARGUMENT.0],
-            ],
-        );
-    }
-}
-
 impl Room {
+    /// The first thing in the list with the draws of a run: what the groups wrote is there.
+    ///
+    /// # Safety
+    /// An open list of ours, which runs behind the fronts'.
+    pub(super) unsafe fn wait_for_groups(&self, list: &ID3D12GraphicsCommandList7) {
+        // SAFETY: the caller's.
+        unsafe {
+            // (It stays so until the next run is counted.)
+            super::older::buffer(list, &self.memory, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, super::older::COUNTED);
+            waits(
+                list,
+                &[
+                    [D3D12_BARRIER_SYNC_COMPUTE_SHADING.0, D3D12_BARRIER_SYNC_VERTEX_SHADING.0, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS.0, D3D12_BARRIER_ACCESS_SHADER_RESOURCE.0],
+                    [D3D12_BARRIER_SYNC_COMPUTE_SHADING.0, D3D12_BARRIER_SYNC_EXECUTE_INDIRECT.0, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS.0, D3D12_BARRIER_ACCESS_INDIRECT_ARGUMENT.0],
+                ],
+            );
+        }
+    }
+
     pub(super) fn new(device: &ID3D12Device) -> Result<Room, String> {
         let asked = std::env::var("SUSPECT_NATIVE_FLAT_MB").ok().and_then(|v| v.trim().parse::<u64>().ok());
         let bytes = asked.map_or(BYTES, |mb| mb.clamp(16, 1024) << 20);
@@ -256,6 +259,7 @@ impl Room {
         // SAFETY: an open list of ours; eight words, and three addresses of memory that is there.
         unsafe {
             // (The draws that read the memory before are over then: it may be written.)
+            super::older::buffer(list, &self.memory, super::older::COUNTED, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
             waits(
                 list,
                 &[

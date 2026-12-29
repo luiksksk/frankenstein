@@ -645,6 +645,8 @@ pub(crate) struct Recorder {
     front: bool,
     /// The draws whose fronts go together, if the last ones were such; and the pipeline in the list of the fronts, as [`Self::state`] is that in `open`.
     run: Option<flat::Run>,
+    /// With the older barriers: the buffer whose arguments are ready, and how many barriers there had been then.
+    arguments_of: (u64, usize),
     front_state: usize,
     targets: Targets,
     /// The targets bound in the list are the context's (views and depth's sampled byte).
@@ -730,6 +732,7 @@ impl Recorder {
             vertices: Vec::new(),
             state: 0,
             flat: flat::Place::default(),
+            arguments_of: (0, 0),
             flat_at: 0,
             front: false,
             run: None,
@@ -853,6 +856,8 @@ impl Recorder {
         self.calls = 0;
         self.nothing_is_set();
         self.flat = flat::Place::default();
+        // (Another recorder may have written arguments since.)
+        self.arguments_of = (0, 0);
         self.beside.clear();
         // What is left of a piece or a block goes with its frame: some frames on it is another recorder's. (Each of the engine's: a copy shows what a
         // view was then.)
@@ -918,6 +923,8 @@ impl Recorder {
         let list = self.list();
         self.end_queries(&list);
         self.tracker.emit(&list);
+        let r = self.shared();
+        let Some(room) = &r.flat else { return false };
         let (Some(mut fronts), Some(mut open)) = (self.fresh(), self.fresh()) else { return false };
         if let Some(clock) = clock::running() {
             clock.mark(&mut fronts, FRONTS, || "groups of mesh programs, as compute programs".into());
@@ -926,9 +933,9 @@ impl Recorder {
             }
         }
         // SAFETY: a fresh list of ours that runs behind the fronts'.
-        unsafe { flat::wait_for_groups(&open.list) };
+        unsafe { room.wait_for_groups(&open.list) };
         let before = self.open.replace(open).expect("a list is open");
-        self.run = Some(flat::Run::new(before, fronts, &mut self.flat, self.tracker.emitted()));
+        self.run = Some(flat::Run::new(room, before, fronts, &mut self.flat, self.tracker.emitted()));
         // (What was recorded so far runs, whatever becomes of the draw.)
         self.worked = true;
         self.nothing_is_set();
@@ -1504,6 +1511,13 @@ impl Recorder {
         {
             // SAFETY: the list being recorded and a live buffer.
             unsafe { crash::sized(open, kind, &buffer, at) };
+        }
+        // (Once for all that is drawn from this buffer until something is waited for again.)
+        let ready = (self.tracker.emitted(), windows::core::Interface::as_raw(buffer) as usize);
+        if super::older::on() && self.arguments_of != ready {
+            self.arguments_of = ready;
+            // SAFETY: the caller's list, a live buffer that shaders may write.
+            unsafe { super::older::arguments(list, buffer) };
         }
         // SAFETY: a live buffer, a signature of ours; the caller's list.
         unsafe { list.ExecuteIndirect(&r.signatures[kind], 1, buffer, at, None, 0) };

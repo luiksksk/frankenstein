@@ -182,6 +182,36 @@ pub(super) unsafe fn barrier(list: &ID3D12GraphicsCommandList7, groups: &[D3D12_
     }
 }
 
+/// What a buffer is while the card takes the arguments of draws and dispatches from it, and shaders read it.
+pub(super) const COUNTED: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATES(D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT.0 | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0);
+
+/// With the older words: a buffer goes from one use to another, by its name. ([`barrier`]'s wait for all memory names none, and is between shaders.)
+///
+/// # Safety
+/// As [`barrier`].
+pub(super) unsafe fn buffer(list: &ID3D12GraphicsCommandList7, buffer: &ID3D12Resource, before: D3D12_RESOURCE_STATES, after: D3D12_RESOURCE_STATES) {
+    if on() {
+        // SAFETY: a pointer that is only lent; the caller's.
+        unsafe { list.ResourceBarrier(&[change(std::mem::transmute_copy::<_, usize>(buffer), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, after)]) };
+    }
+}
+
+/// With the older words: the arguments that shaders wrote into this buffer are there for `ExecuteIndirect`, and shaders may go on writing beside them.
+///
+/// The cards these words are for take them from memory itself and not by way of the cache shaders write to (AMD's of the RX 400 and 500; Mesa's
+/// `si_state_draw.cpp` says the same of them). Without this they drew with the numbers that lay there before: triangles across the whole picture on a
+/// player's RX 570, and none on cards whose arguments come by way of that cache.
+///
+/// # Safety
+/// As [`barrier`].
+pub(super) unsafe fn arguments(list: &ID3D12GraphicsCommandList7, of: &ID3D12Resource) {
+    // SAFETY: the caller's.
+    unsafe {
+        buffer(list, of, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, COUNTED);
+        buffer(list, of, COUNTED, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    }
+}
+
 /// A texture with memory of its own, at home, that shows as `casts` besides its own format.
 ///
 /// # Safety

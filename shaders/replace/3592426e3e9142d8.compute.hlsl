@@ -290,10 +290,10 @@ void comp_main()
     precise float _226 = 1.0f / float(_219);
     precise float _228 = 1.0f / float(_208);
     precise float _229 = 1.0f / float(_222);
-    precise float _230 = 4294966784.0f * _226;
-    precise float _235 = 4294966784.0f * _228;
+    precise float _230 = 4294963200.0f * _226;
+    precise float _235 = 4294963200.0f * _228;
     bool _236 = _228 == 0.0f;
-    precise float _238 = 4294966784.0f * _229;
+    precise float _238 = 4294963200.0f * _229;
     uint _243 = uint(_230);
     uint _244 = uint(_238);
     uint _259 = uint((uint64_t(_82) * uint64_t(_244 + uint((uint64_t(_244) * uint64_t((-_222) * _244)) >> 32ull))) >> 32ull);
@@ -309,7 +309,7 @@ void comp_main()
     float4 _274 = buf_5_0.Load(min((_268 ? (_264 + 1u) : _264), 134217727u));
     uint _279 = _218 >> 3u;
     precise float _282 = 1.0f / float(_279);
-    precise float _283 = 4294966784.0f * _282;
+    precise float _283 = 4294963200.0f * _282;
     uint _287 = uint(_283);
     precise float _290 = 1.0f / float(_198);
     uint _301 = uint((uint64_t(_271) * uint64_t(_287 + uint((uint64_t(_287) * uint64_t((-_279) * _287)) >> 32ull))) >> 32ull);
@@ -329,7 +329,7 @@ void comp_main()
     bool _339 = _219 <= _338;
     uint _340 = _339 ? (_335 + 1u) : _335;
     uint _342 = uint(_235);
-    precise float _346 = 4294966784.0f * _290;
+    precise float _346 = 4294963200.0f * _290;
     bool _347 = _290 == 0.0f;
     uint _349 = (_219 <= (_339 ? (_338 - _219) : _338)) ? (_340 + 1u) : _340;
     uint _362 = uint((_331 * uint64_t(_342 + uint((uint64_t(_342) * uint64_t((-_208) * _342)) >> 32ull))) >> 32ull);

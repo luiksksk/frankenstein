@@ -19,6 +19,9 @@
 //!
 //! They are made with `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -DSUSPECT_NATIVE_VIEW_HEAP_SIZE=1000000u -I shaders/replace`
 //! from `shaders/replace/<hash>.compute.hlsl`, those with `.tabled` with `-DSUSPECT_NATIVE_PACK_TABLES` too, as `crates/suspect-pack/build.rs` makes them.
+//!
+//! On AMD's cards those of `shaders/replace` stay the pack's: every pack such a card takes was made after them, and has them without the `fast` flag these
+//! here carry (`suspect_shader::emit::exact_programs`), with which that maker's compiler takes the guards against numbers without end out.
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use super::desc::Stage;
@@ -44,9 +47,16 @@ static ROUNDS_ON_RADV: (u64, &[&[u8]]) = (0x0aa7_9340_9479_4dbf, &[include_bytes
 /// The renderer's card is AMD's, and this is Wine.
 static RADV: AtomicBool = AtomicBool::new(false);
 
+/// The renderer's card is AMD's: of [`RENEWED`] it takes [`WITHOUT_FAST`] alone.
+static EXACT: AtomicBool = AtomicBool::new(false);
+
+/// The one of [`RENEWED`] that is not from `shaders/replace`, so no pack has it itself. No operation in it is `fast`.
+const WITHOUT_FAST: u64 = 0x0e90_505e_ff27_4aa4;
+
 /// Says what the renderer draws with: the maker of its card, and whether this is Wine. Before the first program is asked for.
 pub(super) fn drawn_with(vendor: u32, wine: bool) {
     RADV.store(is_radv(vendor, wine), Relaxed);
+    EXACT.store(vendor == AMD, Relaxed);
     if is_radv(vendor, wine) {
         tracing::info!("PC renderer: an AMD card under Wine: the animation graphs' program is our own");
     }
@@ -93,7 +103,12 @@ pub(super) fn declared(code: &[u8]) -> Option<Vec<[u32; 4]>> {
 
 /// The newer code for program `hash`, of which a pack has `code`.
 pub(super) fn of(hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> {
-    on(RADV.load(Relaxed), hash, stage, code)
+    on(RADV.load(Relaxed), hash, stage, code).filter(|_| may(EXACT.load(Relaxed), hash))
+}
+
+/// Whether the newer one of `hash` runs on this maker's cards at all.
+fn may(amd: bool, hash: u64) -> bool {
+    !amd || hash == WITHOUT_FAST || hash == ROUNDS_ON_RADV.0
 }
 
 fn on(radv: bool, hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> {
@@ -157,6 +172,14 @@ mod tests {
         assert!(of(hash, Stage::Compute, forms[0]).is_none());
         // Not where the pack's binds anything else, and not in another stage.
         assert!(on(true, hash, Stage::Compute, RENEWED[0].1[0]).is_none() && on(true, hash, Stage::Pixel, forms[0]).is_none());
+    }
+
+    /// An AMD card keeps the pack's own of `shaders/replace`, which have no `fast` operation, and takes the two that no pack has.
+    #[test]
+    fn an_amd_card_keeps_the_packs_exact_programs() {
+        assert!(RENEWED.iter().all(|(hash, _)| may(false, *hash)));
+        assert_eq!(RENEWED.iter().filter(|(hash, _)| may(true, *hash)).map(|r| r.0).collect::<Vec<_>>(), [WITHOUT_FAST]);
+        assert!(may(true, ROUNDS_ON_RADV.0));
     }
 
     /// What the converter's own binds in a pack for any card: the words, the constants of its table at a register, the tables' lists.

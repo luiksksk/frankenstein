@@ -255,6 +255,7 @@ pub fn set_card(card: Card) {
     emit::set_host_max_wave(card.lanes);
     // (Compared with a ready pack's on this kind of card alone.)
     emit::set_lean(card.nvidia);
+    emit::set_host_divides(true);
     // (Without them such a card refuses a program that has one, whatever else that does.)
     emit::set_host_ray_queries(card.rays);
     emit::flat::set_flat_meshes(!card.mesh);
@@ -1231,6 +1232,7 @@ mod tests {
     #[test]
     fn our_own_programs_are_whole() {
         assert!(ours::all(), "one of ours cannot be read");
+        assert!(ours::exact_alike(), "one of the forms for AMD's cards is not like the usual one");
     }
 
     /// A card without rays refuses a program that traces, whatever else that does: each of ours has a form whose rays all miss.

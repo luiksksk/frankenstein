@@ -262,6 +262,12 @@ impl Renderer {
                 views.born(object);
             }
         }));
+        let of = Arc::downgrade(&views);
+        textures.on_twins(Box::new(move |object| {
+            if let Some(views) = of.upgrade() {
+                views.twins_changed(object);
+            }
+        }));
         let of = Arc::downgrade(&space);
         textures.on_leaving(Box::new(move |address, len| {
             if let Some(space) = of.upgrade() {
@@ -308,13 +314,15 @@ impl Renderer {
     /// The texture of an object, if something was done with it so far or is now (`written`: shaders are to write it).
     pub(crate) fn texture(&self, object: usize, written: bool) -> Option<Arc<Tex>> {
         let there = self.textures.get(object);
-        if there.is_some() || !written {
+        if !written {
             return there;
         }
-        match resources::what(object) {
+        let tex = there.or_else(|| match resources::what(object) {
             Some(What::Texture { desc, .. }) if Shape::of(&desc).drawn() => self.textures.of(object, &desc),
             _ => None,
-        }
+        })?;
+        self.textures.to_be_written(object, &tex);
+        Some(tex)
     }
 
     /// The texture of the API object `object` is one the card writes: what is in it is in ours, and not in the title's memory.
@@ -1109,13 +1117,26 @@ impl Recorder {
         if let Some(tex) = self.r.texture(object, after == WRITTEN) {
             // (Targets become ones when they are bound.)
             let target = matches!(after, 2 | 4);
+            self.look_again(&tex, after == WRITTEN);
             self.tracker.state(&tex, Range::of_barrier(sub, &tex), after == WRITTEN, self.open.is_some() && !target);
+        }
+    }
+
+    /// Shaders write a depth texture next, and what they write may have come just now: runs of views copied before then may show nothing in its place.
+    fn look_again(&mut self, tex: &Tex, written: bool) {
+        if !written || !tex.twinned {
+            return;
+        }
+        let went = self.r.views.went();
+        if std::mem::replace(&mut self.went, went) != went {
+            self.copies.clear();
         }
     }
 
     /// The engine wants a texture in a state for the first time in its segment (`written`: shaders write it).
     pub(crate) fn first_use(&mut self, object: usize, range: [u16; 3], written: bool) {
         if let Some(tex) = self.r.texture(object, written) {
+            self.look_again(&tex, written);
             self.tracker.state(&tex, Range::of_engine(range, &tex), written, self.open.is_some());
         }
     }
@@ -1167,7 +1188,7 @@ impl Recorder {
             // (`program_of` holds it as long as the draw.)
             let front = self.program.as_ref().and_then(|(_, p)| (*Arc::as_ptr(p)).front.as_ref());
             if front.is_some() {
-                if waits_for_windows(self.hashes()[2], work) {
+                if waits_for_windows(self.hashes()[2], work) || self.program.as_ref().is_some_and(|(_, program)| program.in_turn) {
                     self.tracker.memory();
                 }
                 if !self.runs() || self.bind_targets(&self.list()).is_err() {
@@ -1201,7 +1222,7 @@ impl Recorder {
                 self.write_down(Pipe::Graphics, "LEFT OUT (arguments)", None, None, None);
                 return;
             }
-            if waits_for_windows(self.hashes()[2], work) {
+            if waits_for_windows(self.hashes()[2], work) || self.program.as_ref().is_some_and(|(_, program)| program.in_turn) {
                 self.tracker.memory();
             }
             self.tracker.emit(&list);
@@ -1896,6 +1917,10 @@ impl Recorder {
         for i in 0..4 {
             // SAFETY: the caller's.
             unsafe { self.table(pipe, n, i, &roots) };
+        }
+        // SAFETY: the caller's.
+        if self.r.rays.waits() && unsafe { self.traces_unbuilt(n, &roots, &made.plan) } {
+            return false;
         }
         // SAFETY: objects that live as long as the pipelines do; a list of ours.
         unsafe {

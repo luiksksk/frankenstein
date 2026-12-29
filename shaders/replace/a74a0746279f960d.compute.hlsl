@@ -202,9 +202,9 @@ void comp_main()
     uint _230 = _192 * _182;
     precise float _234 = 1.0f / float(_192);
     precise float _236 = 1.0f / float(_230);
-    precise float _237 = 4294966784.0f * _234;
+    precise float _237 = 4294963200.0f * _234;
     bool _239 = _234 == 0.0f;
-    precise float _242 = 4294966784.0f * _236;
+    precise float _242 = 4294963200.0f * _236;
     uint _246 = WaveReadLaneFirst(uint((_236 == 0.0f) ? 0.0f : _242));
     uint _257 = WaveReadLaneFirst(asuint(_167.x));
     uint _259 = _257 & 268435455u;
@@ -216,7 +216,7 @@ void comp_main()
     bool _272 = _230 <= _270;
     uint _273 = _272 ? (_267 + 1u) : _267;
     uint _275 = WaveReadLaneFirst(uint(_239 ? 0.0f : _237));
-    precise float _279 = 4294966784.0f * _268;
+    precise float _279 = 4294963200.0f * _268;
     bool _280 = _268 == 0.0f;
     uint _282 = (_230 <= (_272 ? (_270 - _230) : _270)) ? (_273 + 1u) : _273;
     uint _295 = uint((_263 * uint64_t(_275 + uint((uint64_t(_275) * uint64_t((-_192) * _275)) >> 32ull))) >> 32ull);

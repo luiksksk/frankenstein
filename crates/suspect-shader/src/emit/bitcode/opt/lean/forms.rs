@@ -59,6 +59,31 @@ impl Module {
         }
     }
 
+    /// Each division by what may be nought says itself what comes of that, and never asks the host for one: all ones for the quotient, as
+    /// Direct3D has it, and `a` for the rest, as the console's sequence leaves it. Drivers make a division of their own of it, and what
+    /// that gives for nought is not the same everywhere.
+    pub(crate) fn guard_divisions(&mut self) {
+        for b in 0..self.blocks.len() {
+            for i in self.blocks[b].body.clone() {
+                let Op::Bin(op @ (Bin::UDiv | Bin::URem), a, d) = self.insts[i as usize].op else { continue };
+                if self.lean_int_bits(self.type_of(d)) != Some(32) || self.lean_int_k(d).is_some() {
+                    continue;
+                }
+                let end = self.blocks[b].body.len();
+                let (nought, one, ones) = (self.i32(0), self.i32(1), self.i32(u32::MAX));
+                let by_nought = self.cmp(b, pred::EQ, d, nought);
+                let by = self.select(b, by_nought, one, d);
+                let made = self.bin(b, op, a, by);
+                let instead = if op == Bin::UDiv { ones } else { a };
+                // (The quotient keeps its name: the choice stands where the division stood, and what it takes before it.)
+                self.insts[i as usize].op = Op::Select(by_nought, instead, made);
+                let before = self.blocks[b].body.split_off(end);
+                let at = self.blocks[b].body.iter().position(|&x| x == i).expect("an instruction of this block");
+                self.blocks[b].body.splice(at..at, before);
+            }
+        }
+    }
+
     /// `high(a * M) >> s` that is `a / d` for every `a` there can be: the division. (As the console's compiler divides by a constant; the
     /// host's makes its own of it.) With `M = (2^n + over) / d` and `n = 32 + s` it is, as long as `a * over` stays below `2^n`.
     fn lean_divide_by_constants(&mut self) -> bool {

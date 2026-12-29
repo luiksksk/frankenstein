@@ -2103,7 +2103,7 @@ void comp_main()
         precise float _5711 = 1.0f / _5284;
         uint _5712 = _5280 ? (2147483647u & _91) : _241;
         precise float _5715 = 1.0f / float(_5704);
-        precise float _5716 = 4294966784.0f * _5715;
+        precise float _5716 = 4294963200.0f * _5715;
         uint _5721 = WaveReadLaneFirst(uint((_5715 == 0.0f) ? 0.0f : _5716));
         float _5722 = float(_191);
         precise float _5724 = _5722 * _5711;

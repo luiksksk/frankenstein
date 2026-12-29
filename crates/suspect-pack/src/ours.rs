@@ -30,6 +30,9 @@ pub(crate) struct Ours {
     raw: [Option<&'static [u8]>; 2],
     /// Of one that traces, the same with every ray a miss, for a card that refuses the other (`shaders/replace/no_rays.hlsli`).
     no_rays: Option<&'static [u8]>,
+    /// The code and that without rays once more with no operation `fast`, for AMD's cards (`emit::exact_programs`).
+    exact: &'static [u8],
+    exact_no_rays: Option<&'static [u8]>,
 }
 
 /// Programs of which the ready pack has the plain translation, its views in the root signature, where our replacement opens each view through
@@ -142,7 +145,8 @@ impl Ours {
 
     /// Its code for this card.
     fn code(&self) -> &'static [u8] {
-        self.no_rays.filter(|_| !emit::host_ray_queries()).unwrap_or(self.code)
+        let (code, no_rays) = if emit::exact_programs() { (self.exact, self.exact_no_rays) } else { (self.code, self.no_rays) };
+        no_rays.filter(|_| !emit::host_ray_queries()).unwrap_or(code)
     }
 
     /// The structures its code for this card traces: none where every ray is a miss.
@@ -328,6 +332,18 @@ impl Ours {
 #[cfg(test)]
 pub(crate) fn all() -> bool {
     !OURS.is_empty() && OURS.iter().all(|o| o.structures().is_ok() && declared(o.code).is_ok())
+}
+
+/// Whether the forms for AMD's cards are there, bind what the usual ones do and trace where those do.
+#[cfg(test)]
+pub(crate) fn exact_alike() -> bool {
+    let alike = |a: &[u8], b: &[u8]| declared(a).is_ok_and(|a| declared(b).is_ok_and(|b| a == b)) && traces(a) == traces(b);
+    let none = |o: &Ours| match (o.no_rays, o.exact_no_rays) {
+        (Some(usual), Some(exact)) => alike(usual, exact),
+        (None, None) => true,
+        _ => false,
+    };
+    OURS.iter().all(|o| alike(o.code, o.exact) && none(o)) && OURS.iter().any(|o| o.code != o.exact)
 }
 
 /// How many of ours trace, and whether each of them has a form that does not and binds nothing the other does not.

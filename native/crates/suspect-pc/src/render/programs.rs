@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use super::ahead::{Drawn, Wanted};
+use super::card::{self, Radeon};
 use super::created;
 use super::desc::Pipeline;
 use super::fast::Map;
@@ -38,6 +39,23 @@ pub(crate) struct Program {
     light: u8,
     /// What of ours follows it while rays find nothing.
     pub(crate) role: Option<super::recorder::estimate::Role>,
+    /// Each of its draws waits for the one before it ([`in_turn`]).
+    pub(crate) in_turn: bool,
+}
+
+/// The mesh program of the plants a car throws up in a field.
+const PLANTS_THROWN_UP: u64 = 0xb092_3317_5cb8_6373;
+
+/// Whether the draws of `of` go one after the other: those of [`PLANTS_THROWN_UP`] on an RX 7000 under Windows, where they are reported to have stopped
+/// an RX 7900 XT. The picture is the same. `SUSPECT_NATIVE_PLANTS_IN_TURN`: `0` never, `1` on any card. (origin: NOTICE.md)
+fn in_turn(of: &Pipeline) -> bool {
+    static SWITCH: OnceLock<Option<bool>> = OnceLock::new();
+    let asked = *SWITCH.get_or_init(|| match std::env::var("SUSPECT_NATIVE_PLANTS_IN_TURN").ok()?.trim() {
+        "0" => Some(false),
+        "1" => Some(true),
+        _ => None,
+    });
+    of.mesh == Some(PLANTS_THROWN_UP) && asked.unwrap_or_else(|| card::radeon() == Some(Radeon::Rdna3) && !crate::panels::on_wine())
 }
 
 /// The words the engine described an object with.
@@ -176,7 +194,7 @@ impl Programs {
                 let (samples, sample_mask) = of.graphics.as_ref().map_or((1, 1), |g| (g.samples.Count.max(1), g.sample_mask));
                 self.counts.objects.fetch_add(1, Relaxed);
                 let light = light::part_of(&of);
-                Some(Arc::new(Program { light, role: super::recorder::estimate::role_of(&of), of, words: words.clone(), whole, front, quad: OnceLock::new(), raw, samples, sample_mask }))
+                Some(Arc::new(Program { light, role: super::recorder::estimate::role_of(&of), in_turn: in_turn(&of), of, words: words.clone(), whole, front, quad: OnceLock::new(), raw, samples, sample_mask }))
             }
             Err(why) => {
                 self.counts.unknown.fetch_add(1, Relaxed);

@@ -1965,7 +1965,7 @@ void comp_main()
                         precise float _1122 = 1.0f / float(_1089);
                         precise float _1123 = _623 * 2.0f;
                         precise float _1124 = _1123 + (-1.0f);
-                        precise float _1125 = 4294966784.0f * _1122;
+                        precise float _1125 = 4294963200.0f * _1122;
                         float4 _1129 = heap_Texture2D_float4(min(asuint(asfloat(table_lists.Load<uint>((_1094 >> 2u) * 4 + 0))), NULL_SLOT)).Load(int3(uint2(_557, _558), 0u));
                         uint _1134 = uint((_1122 == 0.0f) ? 0.0f : _1125);
                         uint _1135 = 16u + _1119;
@@ -10328,7 +10328,7 @@ void comp_main()
                         precise float _28268 = 1.0f / float(_28236);
                         precise float _28269 = _27790 * 2.0f;
                         precise float _28270 = _28269 + (-1.0f);
-                        precise float _28271 = 4294966784.0f * _28268;
+                        precise float _28271 = 4294963200.0f * _28268;
                         float4 _28274 = heap_Texture2D_float4(min(asuint(asfloat(table_lists.Load<uint>((_28240 >> 2u) * 4 + 0))), NULL_SLOT)).Load(int3(uint2(_557, _558), 0u));
                         uint _28279 = uint((_28268 == 0.0f) ? 0.0f : _28271);
                         uint _28280 = 16u + _28265;
@@ -18688,7 +18688,7 @@ void comp_main()
                     precise float _55164 = 1.0f / float(_55132);
                     precise float _55165 = _393 * 2.0f;
                     precise float _55166 = _55165 + (-1.0f);
-                    precise float _55167 = 4294966784.0f * _55164;
+                    precise float _55167 = 4294963200.0f * _55164;
                     float4 _55170 = heap_Texture2D_float4(min(asuint(asfloat(table_lists.Load<uint>((_55136 >> 2u) * 4 + 0))), NULL_SLOT)).Load(int3(uint2(_386, _387), 0u));
                     uint _55175 = uint((_55164 == 0.0f) ? 0.0f : _55167);
                     uint _55176 = 16u + _55161;

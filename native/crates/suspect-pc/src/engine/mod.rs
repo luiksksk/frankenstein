@@ -13,6 +13,7 @@ pub mod cutscene_bars;
 pub mod finer;
 pub mod effects;
 pub mod first_person;
+mod image;
 mod instance_list;
 mod job_share;
 pub(crate) mod jobs;
@@ -25,6 +26,7 @@ mod queue_put;
 pub mod rain;
 mod rain_range;
 mod ranges;
+mod ray_scene;
 mod record_guard;
 mod record_room;
 mod reflection_tiles;
@@ -122,6 +124,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     record_guard::install(crate::title::BUILD, base);
     record_room::install(crate::title::BUILD, base);
     instance_list::install(crate::title::BUILD, base);
+    // SAFETY: by contract.
+    unsafe { ray_scene::install(crate::title::BUILD, base) };
     // (These two unless they are turned off: `SUSPECT_NATIVE_WEATHER_FIX=0`, `SUSPECT_NATIVE_RAIN_FIX=0`.)
     weather::install(base);
     rain::install(base, weather::installed());

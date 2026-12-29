@@ -223,7 +223,7 @@ void comp_main()
     uint _201 = asuint(T_1_192.Load(int3(uint2(_177, _181), 0u)).x);
     uint _235 = asuint(T_1_96.Load(int3(uint2(_177, _181), 0u)).x);
     precise float _270 = 1.0f / float(_162);
-    precise float _272 = 4294966784.0f * _270;
+    precise float _272 = 4294963200.0f * _270;
     uint _278 = uint((_270 == 0.0f) ? 0.0f : _272);
     uint _279 = 7u & _73;
     uint _293 = (4u & (~(_175 << 2u))) + 4u;

@@ -3669,7 +3669,7 @@ void comp_main()
                 float _13958 = (_13956 >= 1.0f) ? 0.999999940395355224609375f : _13956;
                 precise float _13960 = 1.0f / float(_13937 & 255u);
                 precise float _13961 = 1.0f - _13955;
-                precise float _13963 = 4294966784.0f * _13960;
+                precise float _13963 = 4294963200.0f * _13960;
                 uint _13968 = WaveReadLaneFirst(uint((_13960 == 0.0f) ? 0.0f : _13963));
                 uint _13980 = uint((uint64_t(_13932) * uint64_t(_13968 + uint((uint64_t(_13968) * uint64_t((~_142) * _13968)) >> 32ull))) >> 32ull);
                 uint _13993 = _13932 - (_13980 * _13937);
@@ -3733,7 +3733,7 @@ void comp_main()
                         uint4 _14166 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
                         uint _14167 = _14166.x;
                         precise float _14170 = 1.0f / float(_14167);
-                        precise float _14171 = 4294966784.0f * _14170;
+                        precise float _14171 = 4294963200.0f * _14170;
                         uint _14175 = WaveReadLaneFirst(uint((_14170 == 0.0f) ? 0.0f : _14171));
                         uint _14187 = uint((uint64_t(_14142) * uint64_t(_14175 + uint((uint64_t(_14175) * uint64_t((-_14167) * _14175)) >> 32ull))) >> 32ull);
                         uint _14190 = _14142 - (_14187 * _14167);
@@ -4110,7 +4110,7 @@ void comp_main()
             uint4 _15198 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
             uint _15199 = _15198.x;
             precise float _15206 = 1.0f / float(_15199);
-            precise float _15207 = 4294966784.0f * _15206;
+            precise float _15207 = 4294963200.0f * _15206;
             uint _15211 = WaveReadLaneFirst(uint((_15206 == 0.0f) ? 0.0f : _15207));
             uint _15223 = uint((uint64_t(_15168) * uint64_t(_15211 + uint((uint64_t(_15211) * uint64_t((-_15199) * _15211)) >> 32ull))) >> 32ull);
             uint _15226 = _15168 - (_15223 * _15199);

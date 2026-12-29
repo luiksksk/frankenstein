@@ -823,6 +823,7 @@
         "look.start.picture_preset.low": "Düşük",
         "look.start.picture_preset.max": "Maks. (en yüksek kalite)",
         "look.start.picture_preset.medium": "Orta",
+        "look.start.picture_preset.mediumhigh": "Orta-yüksek (Series X, 1080p)",
         "look.start.picture_preset.ultra": "Ultra performans",
         "look.start.picture_preset.veryhigh": "Çok yüksek",
         "look.start.pipeline_release.about": "Açık: önceden oluşturulan işlem hatları bir çizim isteyene kadar serbest bırakılır: daha az RAM. Oyun takılırsa kapatmayı deneyin.",

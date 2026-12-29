@@ -4827,7 +4827,7 @@ void comp_main()
                 precise float _15881 = 1.0f - _15873;
                 precise float _15883 = 1.0f - _15877;
                 float _15884 = mad(_15881, _15877, _15883);
-                precise float _15885 = 4294966784.0f * _15879;
+                precise float _15885 = 4294963200.0f * _15879;
                 uint _15890 = WaveReadLaneFirst(uint((_15879 == 0.0f) ? 0.0f : _15885));
                 uint _15902 = uint((uint64_t(_15845) * uint64_t(_15890 + uint((uint64_t(_15890) * uint64_t((~_142) * _15890)) >> 32ull))) >> 32ull);
                 uint _15904 = _15845 - (_15902 * _15866);
@@ -4885,7 +4885,7 @@ void comp_main()
                         uint4 _16061 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
                         uint _16062 = _16061.x;
                         precise float _16067 = 1.0f / float(_16062);
-                        precise float _16068 = 4294966784.0f * _16067;
+                        precise float _16068 = 4294963200.0f * _16067;
                         uint _16072 = WaveReadLaneFirst(uint((_16067 == 0.0f) ? 0.0f : _16068));
                         uint _16073 = 4294967040u + _16018;
                         uint _16085 = uint((uint64_t(_16073) * uint64_t(_16072 + uint((uint64_t(_16072) * uint64_t((-_16062) * _16072)) >> 32ull))) >> 32ull);
@@ -5111,7 +5111,7 @@ void comp_main()
                 float _16630 = (_16628 >= 1.0f) ? 0.999999940395355224609375f : _16628;
                 precise float _16631 = 1.0f / float(_16619 & 255u);
                 precise float _16633 = 1.0f - _16626;
-                precise float _16635 = 4294966784.0f * _16631;
+                precise float _16635 = 4294963200.0f * _16631;
                 uint _16639 = WaveReadLaneFirst(uint((_16631 == 0.0f) ? 0.0f : _16635));
                 uint _16651 = uint((uint64_t(_16600) * uint64_t(_16639 + uint((uint64_t(_16639) * uint64_t((~_142) * _16639)) >> 32ull))) >> 32ull);
                 uint _16653 = _16600 - (_16651 * _16619);
@@ -5171,7 +5171,7 @@ void comp_main()
                         uint4 _16807 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
                         uint _16808 = _16807.x;
                         precise float _16813 = 1.0f / float(_16808);
-                        precise float _16814 = 4294966784.0f * _16813;
+                        precise float _16814 = 4294963200.0f * _16813;
                         uint _16818 = WaveReadLaneFirst(uint((_16813 == 0.0f) ? 0.0f : _16814));
                         uint _16819 = 4294967040u + _16769;
                         uint _16831 = uint((uint64_t(_16819) * uint64_t(_16818 + uint((uint64_t(_16818) * uint64_t((-_16808) * _16818)) >> 32ull))) >> 32ull);
@@ -5394,7 +5394,7 @@ void comp_main()
                 float _17368 = (_17366 >= 1.0f) ? 0.999999940395355224609375f : _17366;
                 precise float _17369 = 1.0f / float(_17357 & 255u);
                 precise float _17371 = 1.0f - _17364;
-                precise float _17373 = 4294966784.0f * _17369;
+                precise float _17373 = 4294963200.0f * _17369;
                 uint _17377 = WaveReadLaneFirst(uint((_17369 == 0.0f) ? 0.0f : _17373));
                 uint _17389 = uint((uint64_t(_17337) * uint64_t(_17377 + uint((uint64_t(_17377) * uint64_t((~_142) * _17377)) >> 32ull))) >> 32ull);
                 uint _17391 = _17337 - (_17389 * _17357);
@@ -5454,7 +5454,7 @@ void comp_main()
                         uint4 _17544 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
                         uint _17545 = _17544.x;
                         precise float _17550 = 1.0f / float(_17545);
-                        precise float _17551 = 4294966784.0f * _17550;
+                        precise float _17551 = 4294963200.0f * _17550;
                         uint _17555 = WaveReadLaneFirst(uint((_17550 == 0.0f) ? 0.0f : _17551));
                         uint _17556 = 4294967040u + _17506;
                         uint _17568 = uint((uint64_t(_17556) * uint64_t(_17555 + uint((uint64_t(_17555) * uint64_t((-_17545) * _17555)) >> 32ull))) >> 32ull);
@@ -5679,7 +5679,7 @@ void comp_main()
                 float _18106 = (_18104 >= 1.0f) ? 0.999999940395355224609375f : _18104;
                 precise float _18107 = 1.0f / float(_18095 & 255u);
                 precise float _18109 = 1.0f - _18102;
-                precise float _18111 = 4294966784.0f * _18107;
+                precise float _18111 = 4294963200.0f * _18107;
                 uint _18115 = WaveReadLaneFirst(uint((_18107 == 0.0f) ? 0.0f : _18111));
                 uint _18127 = uint((uint64_t(_18075) * uint64_t(_18115 + uint((uint64_t(_18115) * uint64_t((~_142) * _18115)) >> 32ull))) >> 32ull);
                 uint _18129 = _18075 - (_18127 * _18095);
@@ -5739,7 +5739,7 @@ void comp_main()
                         uint4 _18282 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
                         uint _18283 = _18282.x;
                         precise float _18288 = 1.0f / float(_18283);
-                        precise float _18289 = 4294966784.0f * _18288;
+                        precise float _18289 = 4294963200.0f * _18288;
                         uint _18293 = WaveReadLaneFirst(uint((_18288 == 0.0f) ? 0.0f : _18289));
                         uint _18294 = 4294967040u + _18244;
                         uint _18306 = uint((uint64_t(_18294) * uint64_t(_18293 + uint((uint64_t(_18293) * uint64_t((-_18283) * _18293)) >> 32ull))) >> 32ull);
@@ -5963,7 +5963,7 @@ void comp_main()
                 float _18843 = (_18841 >= 1.0f) ? 0.999999940395355224609375f : _18841;
                 precise float _18844 = 1.0f / float(_18832 & 255u);
                 precise float _18846 = 1.0f - _18839;
-                precise float _18848 = 4294966784.0f * _18844;
+                precise float _18848 = 4294963200.0f * _18844;
                 uint _18852 = WaveReadLaneFirst(uint((_18844 == 0.0f) ? 0.0f : _18848));
                 uint _18864 = uint((uint64_t(_18812) * uint64_t(_18852 + uint((uint64_t(_18852) * uint64_t((~_142) * _18852)) >> 32ull))) >> 32ull);
                 uint _18866 = _18812 - (_18864 * _18832);
@@ -6023,7 +6023,7 @@ void comp_main()
                         uint4 _19019 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
                         uint _19020 = _19019.x;
                         precise float _19025 = 1.0f / float(_19020);
-                        precise float _19026 = 4294966784.0f * _19025;
+                        precise float _19026 = 4294963200.0f * _19025;
                         uint _19030 = WaveReadLaneFirst(uint((_19025 == 0.0f) ? 0.0f : _19026));
                         uint _19031 = 4294967040u + _18981;
                         uint _19043 = uint((uint64_t(_19031) * uint64_t(_19030 + uint((uint64_t(_19030) * uint64_t((-_19020) * _19030)) >> 32ull))) >> 32ull);
@@ -6243,7 +6243,7 @@ void comp_main()
                 float _19575 = (_19573 >= 1.0f) ? 0.999999940395355224609375f : _19573;
                 precise float _19576 = 1.0f / float(_19564 & 255u);
                 precise float _19578 = 1.0f - _19571;
-                precise float _19580 = 4294966784.0f * _19576;
+                precise float _19580 = 4294963200.0f * _19576;
                 uint _19584 = WaveReadLaneFirst(uint((_19576 == 0.0f) ? 0.0f : _19580));
                 uint _19596 = uint((uint64_t(_19544) * uint64_t(_19584 + uint((uint64_t(_19584) * uint64_t((~_142) * _19584)) >> 32ull))) >> 32ull);
                 uint _19598 = _19544 - (_19596 * _19564);
@@ -6303,7 +6303,7 @@ void comp_main()
                         uint4 _19751 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
                         uint _19752 = _19751.x;
                         precise float _19757 = 1.0f / float(_19752);
-                        precise float _19758 = 4294966784.0f * _19757;
+                        precise float _19758 = 4294963200.0f * _19757;
                         uint _19762 = WaveReadLaneFirst(uint((_19757 == 0.0f) ? 0.0f : _19758));
                         uint _19763 = 4294967040u + _19713;
                         uint _19775 = uint((uint64_t(_19763) * uint64_t(_19762 + uint((uint64_t(_19762) * uint64_t((-_19752) * _19762)) >> 32ull))) >> 32ull);
@@ -6525,7 +6525,7 @@ void comp_main()
                 float _20308 = (_20306 >= 1.0f) ? 0.999999940395355224609375f : _20306;
                 precise float _20309 = 1.0f / float(_20297 & 255u);
                 precise float _20311 = 1.0f - _20304;
-                precise float _20313 = 4294966784.0f * _20309;
+                precise float _20313 = 4294963200.0f * _20309;
                 uint _20317 = WaveReadLaneFirst(uint((_20309 == 0.0f) ? 0.0f : _20313));
                 uint _20329 = uint((uint64_t(_20278) * uint64_t(_20317 + uint((uint64_t(_20317) * uint64_t((~_142) * _20317)) >> 32ull))) >> 32ull);
                 uint _20331 = _20278 - (_20329 * _20297);
@@ -6585,7 +6585,7 @@ void comp_main()
                         uint4 _20484 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
                         uint _20485 = _20484.x;
                         precise float _20490 = 1.0f / float(_20485);
-                        precise float _20491 = 4294966784.0f * _20490;
+                        precise float _20491 = 4294963200.0f * _20490;
                         uint _20495 = WaveReadLaneFirst(uint((_20490 == 0.0f) ? 0.0f : _20491));
                         uint _20496 = 4294967040u + _20446;
                         uint _20508 = uint((uint64_t(_20496) * uint64_t(_20495 + uint((uint64_t(_20495) * uint64_t((-_20485) * _20495)) >> 32ull))) >> 32ull);
@@ -6814,7 +6814,7 @@ void comp_main()
                 precise float _21045 = 1.0f - _21039;
                 precise float _21047 = 1.0f - _21043;
                 float _21048 = mad(_21045, _21043, _21047);
-                precise float _21049 = 4294966784.0f * _21044;
+                precise float _21049 = 4294963200.0f * _21044;
                 float _21052 = mad(_21043, _21039, _21048);
                 uint _21054 = WaveReadLaneFirst(uint((_21044 == 0.0f) ? 0.0f : _21049));
                 uint _21066 = uint((uint64_t(_21012) * uint64_t(_21054 + uint((uint64_t(_21054) * uint64_t((~_142) * _21054)) >> 32ull))) >> 32ull);
@@ -6874,7 +6874,7 @@ void comp_main()
                         uint _21219 = _21218.x;
                         uint _21220 = 4294967040u + _21180;
                         precise float _21225 = 1.0f / float(_21219);
-                        precise float _21226 = 4294966784.0f * _21225;
+                        precise float _21226 = 4294963200.0f * _21225;
                         uint _21230 = WaveReadLaneFirst(uint((_21225 == 0.0f) ? 0.0f : _21226));
                         uint _21242 = uint((uint64_t(_21220) * uint64_t(_21230 + uint((uint64_t(_21230) * uint64_t((-_21219) * _21230)) >> 32ull))) >> 32ull);
                         uint _21245 = _21220 - (_21242 * _21219);
@@ -7329,7 +7329,7 @@ void comp_main()
                 uint4 _22707 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
                 uint _22708 = _22707.x;
                 precise float _22714 = 1.0f / float(_22708);
-                precise float _22715 = 4294966784.0f * _22714;
+                precise float _22715 = 4294963200.0f * _22714;
                 uint _22719 = WaveReadLaneFirst(uint((_22714 == 0.0f) ? 0.0f : _22715));
                 uint _22731 = uint((uint64_t(_22659) * uint64_t(_22719 + uint((uint64_t(_22719) * uint64_t((-_22708) * _22719)) >> 32ull))) >> 32ull);
                 uint _22734 = _22659 - (_22731 * _22708);
@@ -7358,7 +7358,7 @@ void comp_main()
                 uint4 _22818 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
                 uint _22819 = _22818.x;
                 precise float _22825 = 1.0f / float(_22819);
-                precise float _22826 = 4294966784.0f * _22825;
+                precise float _22826 = 4294963200.0f * _22825;
                 uint _22830 = WaveReadLaneFirst(uint((_22825 == 0.0f) ? 0.0f : _22826));
                 uint _22842 = uint((uint64_t(_22659) * uint64_t(_22830 + uint((uint64_t(_22830) * uint64_t((-_22819) * _22830)) >> 32ull))) >> 32ull);
                 uint _22845 = _22659 - (_22842 * _22819);
@@ -7386,7 +7386,7 @@ void comp_main()
                 uint4 _22927 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
                 uint _22928 = _22927.x;
                 precise float _22934 = 1.0f / float(_22928);
-                precise float _22935 = 4294966784.0f * _22934;
+                precise float _22935 = 4294963200.0f * _22934;
                 uint _22939 = WaveReadLaneFirst(uint((_22934 == 0.0f) ? 0.0f : _22935));
                 uint _22951 = uint((uint64_t(_22659) * uint64_t(_22939 + uint((uint64_t(_22939) * uint64_t((-_22928) * _22939)) >> 32ull))) >> 32ull);
                 uint _22954 = _22659 - (_22951 * _22928);
@@ -7414,7 +7414,7 @@ void comp_main()
                 uint4 _23036 = asuint(table_cbv(asuint(asfloat(_54.Load<uint>((_126 >> 2u) * 4 + 0))), 5u));
                 uint _23037 = _23036.x;
                 precise float _23043 = 1.0f / float(_23037);
-                precise float _23044 = 4294966784.0f * _23043;
+                precise float _23044 = 4294963200.0f * _23043;
                 uint _23048 = WaveReadLaneFirst(uint((_23043 == 0.0f) ? 0.0f : _23044));
                 uint _23060 = uint((uint64_t(_22659) * uint64_t(_23048 + uint((uint64_t(_23048) * uint64_t((-_23037) * _23048)) >> 32ull))) >> 32ull);
                 uint _23063 = _22659 - (_23060 * _23037);

@@ -246,6 +246,14 @@ there before and back behind. The engine's formats 118, 119 and 120 are depth fo
 (The light classes depend on it: a program writes each block's class into a depth texture, and the lighting's draws test for "equal". Without the
 twin whole blocks of 128 pixels stayed dark.)
 
+**A twin is there only when shaders write it.** (From Mandy 2.2.4, whose numbers these are.) The engine says of nearly every depth texture that shaders may
+write it, and writes few: 14 to 16 of 165 to 232 on a street at 2560x1440. So twins are made when the engine's barrier says that shaders write the texture
+next (`Textures::to_be_written`). The texels are copied there first; views for shaders to write through show nothing until then, and whoever records waits
+until they do. With at most 10 GiB twins no shader wrote for 1,200 frames go again. The log's line of the textures says how much this saves.
+`SUSPECT_NATIVE_TWINS_WHEN_WRITTEN=0`: all from the beginning, for good.
+
+Textures a frame no longer uses leave a full card before those it does (`stale.rs`, by Windows' residency priorities; `SUSPECT_NATIVE_OVER_GOES_FIRST=0`).
+
 ### What the processor reads
 
 The game's code reads a few textures the card draws (the exposure, what lies under the crosshair, a map's tiles). It lays exactly those out in plain rows
@@ -322,6 +330,15 @@ there for good, and draws waited 50 ms for something that had come.
 
 Textures of the game's that lie in its own memory at a plain address (about ten in a frame) are read from there by the same books: when the engine makes
 an object there, when it closes a lock it wrote through, when its film player has a picture ready, and now and then, for what nobody says.
+
+### What Windows moved out comes back
+
+(From Mandy 2.2.4.) When the programs of a PC want more of the card for a moment than it has, Windows puts some of it into ordinary memory and leaves it
+there when there is room again. The card reads it there over the bus. `QueryVideoMemoryInfo` goes on counting it as the card's; the counter
+`GPU Process Memory\Shared Usage`, which Task Manager shows, grows by it (`strayed.rs`). Windows does not say what it took. So when 192 MiB or more are
+outside, and 384 MiB of the budget have been free for ten seconds, all textures of the files move into new heaps, one heap of each kind at a time
+(`Card::fetch_back`). What stays outside after that is something else, and only more than that starts it again. When less than 16 MiB are left meanwhile they
+stop. Not on a card inside a processor, whose memory is the PC's, and not under Wine. `SUSPECT_NATIVE_FETCH_BACK=0` leaves it outside, `whole` never stops.
 
 ## A limit for the card's memory
 
@@ -860,7 +877,18 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `SUSPECT_NATIVE_PC_RENDER_PREPARE=0` | the start does not look whether pipelines are missing, and compiles none before play |
 | `SUSPECT_NATIVE_PC_RENDER_KEEP=0` | compiled pipelines are neither kept nor used from disk |
 | `SUSPECT_NATIVE_PC_RENDER_PIPELINES=<n>` | so many pipeline states stay at the most, whatever memory the PC has (few of them: a test of taking away and making again) |
-| `SUSPECT_NATIVE_CARD_BUDGET_MB=<n>` | the game takes no more of the card's memory than this (4096, 6144, 8192, 10240, 12288) |
+| `SUSPECT_NATIVE_CARD_BUDGET_MB=<n>` | the game takes no more of the card's memory than this (4096, 6144, 7168, 8192, 10240, 12288, 16384, 20480) |
+| `SUSPECT_NATIVE_TWINS_WHEN_WRITTEN=0` | depth textures have their second one for shaders to write from the beginning, and not from the first time one does |
+| `SUSPECT_NATIVE_OVER_GOES_FIRST=0` | textures no frame uses any more keep the same rank as the others when the card is full |
+| `SUSPECT_NATIVE_FETCH_BACK=0` | what Windows moved out of the card's memory stays outside |
+| `SUSPECT_NATIVE_ROOM_IN_HEAPS=0` | what is free in the heaps the files' textures lie in counts as full when what is streamed follows the room |
+| `SUSPECT_NATIVE_PC_RENDER_AMD_FIRST=1` | on AMD's cards what is missing of the pipelines is compiled before the game has its device, for a PC on which AMD's driver keeps nothing of a compiler that runs beside the game: every start compiles for minutes then (`prepare.rs`). Not by itself: with the usual order a player's second start came almost at once |
+| `SUSPECT_NATIVE_MESH_PLAIN_RASTER=0`, `=1` | an RX 7000 under Windows draws mesh pipelines with the conservative rasterization the engine asks for; every card goes without. By itself only an RX 7000 goes without |
+| `SUSPECT_NATIVE_PLANTS_IN_TURN=0`, `=1` | the plants a car throws up (mesh program `b09233175cb86373`) are drawn as the engine asks, or each draw waits for the one before it; by itself `1` on an RX 7000 under Windows |
+| `SUSPECT_NATIVE_RENDER_RAYS_WAIT=0`, `=1` | work whose structure for rays is not built yet gets an empty one, or is left out until it is there; by itself `1` on AMD's and Intel's cards |
+| `SUSPECT_NATIVE_BUILDS_ROOM_MB=<n>` | each context that records has so many MiB for the builds of structures for rays, at first; by itself 32, and 8 on a card with at most 10 GiB |
+| `SUSPECT_NATIVE_RENDER_TABLES_MB=<n>` | the buffer for the draws' tables has so many MiB (32 to 256); by itself 64, and 32 on a card with at most 10 GiB |
+| `SUSPECT_NATIVE_RAY_SCENE_REST=0` | with ray tracing off the engine still prepares its scene for the rays in every frame |
 | `SUSPECT_NATIVE_RRB=1` | textures of the files that the card has no room for lie in the PC's memory |
 | `SUSPECT_NATIVE_PIPELINE_RELEASE=0` | no pipeline state is taken away while the game runs, however many there are |
 | `SUSPECT_NATIVE_WHAT_LIMITS_FPS=1` | the panel that says what limits the frames (F2) is there from the start |

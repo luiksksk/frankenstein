@@ -822,6 +822,7 @@
         "look.start.picture_preset.low": "Niskie",
         "look.start.picture_preset.max": "Maks. (najwyższa jakość)",
         "look.start.picture_preset.medium": "Średnie",
+        "look.start.picture_preset.mediumhigh": "Średnio-wysokie (Series X, 1080p)",
         "look.start.picture_preset.ultra": "Ultra wydajność",
         "look.start.picture_preset.veryhigh": "Bardzo wysokie",
         "look.start.pipeline_release.about": "Wł.: potoki utworzone z wyprzedzeniem są zwalniane, dopóki rysowanie ich nie zażąda: mniej RAM. Wyłącz, jeśli gra się przycina.",

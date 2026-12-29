@@ -822,6 +822,7 @@
         "look.start.picture_preset.low": "Baixa",
         "look.start.picture_preset.max": "Máx. (maior qualidade)",
         "look.start.picture_preset.medium": "Média",
+        "look.start.picture_preset.mediumhigh": "Média-alta (Series X, 1080p)",
         "look.start.picture_preset.ultra": "Ultra desempenho",
         "look.start.picture_preset.veryhigh": "Muito alta",
         "look.start.pipeline_release.about": "Ligado: pipelines criados antes são liberados até um desenho pedi-los: menos RAM. Tente desligar se o jogo engasgar.",

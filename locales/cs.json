@@ -822,6 +822,7 @@
         "look.start.picture_preset.low": "Nízká",
         "look.start.picture_preset.max": "Nejvyšší kvalita",
         "look.start.picture_preset.medium": "Střední",
+        "look.start.picture_preset.mediumhigh": "Středně vysoká (Series X, 1080p)",
         "look.start.picture_preset.ultra": "Maximální výkon",
         "look.start.picture_preset.veryhigh": "Velmi vysoká",
         "look.start.pipeline_release.about": "Zapnuto: předem vytvořené grafické pipeline se uvolní až do doby, kdy je vykreslovací příkaz bude potřebovat. Šetří RAM. Pokud se hra zadrhává, zkuste tuto volbu vypnout.",

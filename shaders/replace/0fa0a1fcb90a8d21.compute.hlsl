@@ -255,7 +255,7 @@ void comp_main()
     uint _363 = WaveReadLaneFirst(_357 ? 2u : 4u);
     uint _364 = _361 * _363;
     precise float _367 = 1.0f / float(_364);
-    precise float _369 = 4294966784.0f * _367;
+    precise float _369 = 4294963200.0f * _367;
     uint _375 = WaveReadLaneFirst(uint((_367 == 0.0f) ? 0.0f : _369));
     uint _389 = uint((uint64_t(_154) * uint64_t(_375 + uint((uint64_t(_375) * uint64_t((-_364) * _375)) >> 32ull))) >> 32ull);
     uint _392 = _154 - (_389 * _364);

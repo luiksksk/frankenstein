@@ -826,6 +826,7 @@
         "look.start.picture_preset.low": "低",
         "look.start.picture_preset.max": "最高画质",
         "look.start.picture_preset.medium": "中",
+        "look.start.picture_preset.mediumhigh": "中高 (Series X, 1080p)",
         "look.start.picture_preset.ultra": "超级性能",
         "look.start.picture_preset.veryhigh": "很高",
         "look.start.pipeline_release.about": "开：预先创建的管线会被释放，直到绘制需要时再载入：占用更少内存。若游戏卡顿可尝试关闭。",

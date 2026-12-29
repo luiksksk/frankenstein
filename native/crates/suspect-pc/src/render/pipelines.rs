@@ -739,14 +739,19 @@ impl Shared {
             Pixel::MaskAlone => stages.push((Stage::Quad, &QUAD_MASK_BINDINGS)),
         }
         let rootsig::Signature { bytes, plan } = rootsig::build(&stages, inputs).map_err(|e| self.wrong(&programs, e))?;
-        let name = compiled::name(compiled::name(NAMELESS, &key(of, quad)), &bytes);
+        let mut name = compiled::name(compiled::name(NAMELESS, &key(of, quad)), &bytes);
+        let thinner = plain_raster(of);
+        if thinner {
+            // (Another pipeline than the one that may lie on disk under the engine's name.)
+            name = compiled::name(name, b"plain raster");
+        }
         let (signature, plan) = self.signature(bytes, plan)?;
         let rectangles = if of.graphics.as_ref().is_some_and(|g| g.topology == TOPOLOGY_RECTANGLES) { Rectangles::GeometryStage } else { Rectangles::No };
         let lasting = stages.iter().all(|(_, b)| sampler_places::lasting(&b.static_samplers));
         if !lasting && !self.said.swap(true, Ordering::AcqRel) {
             tracing::warn!("PC renderer: {programs}: a sampler that is not in the list; such pipelines are compiled anew in every run");
         }
-        let mut graphics = of.graphics.as_ref().map(|g| self.state_of(g, quad));
+        let mut graphics = of.graphics.as_ref().map(|g| self.state_of(g, quad, thinner));
         if let Some(g) = graphics.as_mut().filter(|_| programs.flat.is_some()) {
             // (A mesh pipeline need not say what it draws, nor that it takes no vertices.)
             g.topology = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE.0;
@@ -776,8 +781,12 @@ impl Shared {
         Ok((signature.clone(), plan))
     }
 
-    /// The engine's state as the card takes it.
-    fn state_of(&self, g: &Graphics, quad: bool) -> Graphics {
+    /// The engine's state as the card takes it. `thinner`: [`plain_raster`].
+    fn state_of(&self, g: &Graphics, quad: bool, thinner: bool) -> Graphics {
+        let mut rasterizer = g.rasterizer;
+        if thinner {
+            rasterizer.ConservativeRaster = D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF;
+        }
         let mut targets = g.targets;
         for f in &mut targets.RTFormats {
             *f = self.formats.target(*f);
@@ -785,6 +794,7 @@ impl Shared {
         Graphics {
             blend: blend(&g.blend, &g.targets),
             sample_mask: if quad { u32::MAX } else { g.sample_mask },
+            rasterizer,
             inputs: g.inputs.iter().map(|i| Input { format: plain(i.format), ..i.clone() }).collect(),
             topology: if matches!(g.topology, TOPOLOGY_RECTANGLES | TOPOLOGY_QUADS) { D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE.0 } else { g.topology },
             targets,
@@ -958,6 +968,20 @@ const GLASS: u64 = 0xcad3_ecfd_cdcf_2a7d;
 /// Whether the renderer's card goes without the pixel program `hash`.
 fn left_out(hash: u64, card: Option<Radeon>) -> bool {
     hash == GLASS && matches!(card, Some(Radeon::Rdna2 | Radeon::Later))
+}
+
+/// Whether `p` is drawn without the conservative rasterization the engine asks for: a pipeline with a mesh program on an RX 7000 under
+/// Windows, unless `SUSPECT_NATIVE_MESH_PLAIN_RASTER` says `0` (`1`: on any card). From Mandy, GPL-3.0-or-later: AMD's driver was
+/// seen to hang with it there: games on an RX 7900 XT ended after minutes. A wire far away is a little thinner without.
+fn plain_raster(p: &Pipeline) -> bool {
+    static SWITCH: OnceLock<Option<bool>> = OnceLock::new();
+    let asked = *SWITCH.get_or_init(|| match std::env::var("SUSPECT_NATIVE_MESH_PLAIN_RASTER").ok()?.trim() {
+        "0" | "off" => Some(false),
+        "1" | "on" => Some(true),
+        _ => None,
+    });
+    let conservative = p.graphics.as_ref().is_some_and(|g| g.rasterizer.ConservativeRaster != D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF);
+    p.mesh.is_some() && conservative && asked.unwrap_or_else(|| card::radeon() == Some(Radeon::Rdna3) && !crate::panels::on_wine())
 }
 
 /// By name, for a message.
@@ -1509,6 +1533,27 @@ pub(crate) mod tests {
         let of = |card| left_out(GLASS, card);
         assert_eq!([Some(Radeon::Rdna2), Some(Radeon::Later), Some(Radeon::Rdna3), None].map(of), [true, true, false, false]);
         assert!(!left_out(GLASS + 1, Some(Radeon::Rdna2)));
+    }
+
+    #[test]
+    fn an_rx_7000_draws_mesh_pipelines_without_conservative_rasterization() {
+        let of = |mode, mesh: bool| {
+            let mut g = state();
+            g.rasterizer.ConservativeRaster = mode;
+            let mut p = described(1, Some(1), g);
+            if mesh {
+                (p.mesh, p.vertex) = (p.vertex, None);
+            }
+            p
+        };
+        let (on, off) = (D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON, D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF);
+        let said = || [plain_raster(&of(on, true)), plain_raster(&of(off, true)), plain_raster(&of(on, false))];
+        assert_eq!(said(), [false; 3], "no card of AMD's");
+        for (card, plain) in [(Radeon::Rdna2, false), (Radeon::Rdna3, true), (Radeon::Later, false)] {
+            card::TEST_RADEON.set(Some(card));
+            assert_eq!(said(), [plain, false, false], "{card:?}");
+        }
+        card::TEST_RADEON.set(None);
     }
 
     #[test]

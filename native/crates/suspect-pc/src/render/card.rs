@@ -4,7 +4,7 @@
 //! before anything is made: a card that is not enough is named together with all it lacks.
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -161,13 +161,33 @@ pub(super) fn memory_used() -> Option<[u64; 2]> {
     memory_of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL).map(|[used, room]| [used, super::limit::of(room)])
 }
 
+/// The card has no memory but the PC's: it is one inside a processor. (`false` while there is none.)
+pub(super) fn shares_memory() -> bool {
+    static SHARES: OnceLock<bool> = OnceLock::new();
+    // SAFETY: a plain query with the structure it is for.
+    get().is_some_and(|c| *SHARES.get_or_init(|| unsafe { asked::<D3D12_FEATURE_DATA_ARCHITECTURE>(&c.device, D3D12_FEATURE_ARCHITECTURE) }.UMA.as_bool()))
+}
+
 /// So much of what Windows gives us is left free, or the card's memory is short.
 const SHORT: u64 = 768 << 20;
+/// And so much more until it is not any longer: what goes back at once, or beside the card, would else come and go from frame to frame.
+/// (origin: NOTICE.md)
+const NOT_SHORT: u64 = SHORT + (256 << 20);
 static IS_SHORT: AtomicBool = AtomicBool::new(false);
+/// What Windows gave us of the card's memory when it was last asked (0: it was not, or does not say).
+static ROOM: AtomicU64 = AtomicU64::new(0);
 
 /// A frame ended: whether the card's memory is short is looked at anew.
 pub(super) fn look() {
-    IS_SHORT.store(memory_used().is_some_and(|[used, room]| used + SHORT > room), Relaxed);
+    let there = memory_used();
+    ROOM.store(there.map_or(0, |[_, room]| room), Relaxed);
+    IS_SHORT.store(there.is_some_and(|[used, room]| used + if IS_SHORT.load(Relaxed) { NOT_SHORT } else { SHORT } > room), Relaxed);
+}
+
+/// Whether the card has little memory: at most 10 GiB for us. No memory is kept in reserve there that something else could have.
+pub(super) fn small() -> bool {
+    let room = ROOM.load(Relaxed);
+    room != 0 && room <= 10 << 30
 }
 
 /// Whether the card's memory is short: what is only kept for the next one who might want it goes back at once then.
@@ -202,7 +222,9 @@ pub(super) fn memory() -> Option<[u64; 3]> {
 
 /// The same in a few words, for the log.
 pub(super) fn memory_line([used, room, beside]: [u64; 3]) -> String {
-    format!("{} of {} MiB on the card, {} beside it", used >> 20, room >> 20, beside >> 20)
+    let strayed = super::strayed::bytes();
+    let moved = if strayed < super::strayed::WORTH_A_WORD { String::new() } else { format!(" ({} MiB of the card's moved out by Windows)", strayed >> 20) };
+    format!("{} of {} MiB on the card, {} beside it{moved}", used >> 20, room >> 20, beside >> 20)
 }
 
 /// What this process has of one kind of memory, and what Windows gives it.
@@ -284,6 +306,16 @@ fn in_turn() -> Result<Vec<(IDXGIAdapter1, DXGI_ADAPTER_DESC1)>, String> {
         }
     }
     Ok(all)
+}
+
+/// If the card that comes first is one of AMD's: its name and its driver's version, in bytes, before there is a device.
+pub(super) fn amd_comes_first() -> Option<Vec<u8>> {
+    let (card, said) = in_turn().ok()?.into_iter().next()?;
+    Radeon::of(said.VendorId, said.DeviceId)?;
+    // SAFETY: a plain query.
+    let driver = unsafe { card.CheckInterfaceSupport(&IDXGIDevice::IID) }.unwrap_or(0);
+    let words = [said.VendorId, said.DeviceId, said.SubSysId, said.Revision].map(u32::to_le_bytes).concat();
+    Some([words, driver.to_le_bytes().to_vec()].concat())
 }
 
 /// The memory of the card that will draw, before it is made (0: nobody says).

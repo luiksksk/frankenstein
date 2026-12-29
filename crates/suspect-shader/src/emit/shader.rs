@@ -1112,7 +1112,16 @@ impl Shader {
             self.m.optimise_for(passes, wave32, super::host_amd());
             if super::lean() {
                 self.m.optimise_lean(u32::MAX, self.threads.is_some() && self.mesh.is_none());
+            }
+            if super::lean() || super::host_divides() {
                 self.m.lean_divide();
+            }
+            if !super::lean() {
+                if super::host_divides() {
+                    self.m.guard_divisions();
+                }
+                // (Where a division is still spelled out.)
+                self.m.nearer_reciprocals();
             }
             if super::lean() && passes & super::bitcode::opt::NARROW != 0 {
                 self.m.drop_idle_wraps();

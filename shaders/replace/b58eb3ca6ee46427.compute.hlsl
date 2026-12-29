@@ -284,9 +284,9 @@ void comp_main()
     uint _232 = _195 * _185;
     precise float _236 = 1.0f / float(_195);
     precise float _238 = 1.0f / float(_232);
-    precise float _239 = 4294966784.0f * _236;
+    precise float _239 = 4294963200.0f * _236;
     bool _241 = _236 == 0.0f;
-    precise float _244 = 4294966784.0f * _238;
+    precise float _244 = 4294963200.0f * _238;
     uint _249 = uint(_244);
     precise float _252 = 1.0f / float(_185);
     uint _261 = asuint(_170.x);
@@ -299,7 +299,7 @@ void comp_main()
     bool _275 = _232 <= _274;
     uint _276 = _275 ? (_271 + 1u) : _271;
     uint _278 = uint(_239);
-    precise float _282 = 4294966784.0f * _252;
+    precise float _282 = 4294963200.0f * _252;
     bool _283 = _252 == 0.0f;
     uint _285 = (_232 <= (_275 ? (_274 - _232) : _274)) ? (_276 + 1u) : _276;
     uint _298 = uint((_267 * uint64_t(_278 + uint((uint64_t(_278) * uint64_t((-_195) * _278)) >> 32ull))) >> 32ull);

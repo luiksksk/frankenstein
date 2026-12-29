@@ -119,6 +119,36 @@ impl Module {
         }
     }
 
+    /// The console divides whole numbers by a float's reciprocal: `m = whole(K * (1 / d))` with `K = 2^32 - 512`, made nearer by `m + high(m * (-d * m))`, and
+    /// two steps up at the end. That stands only while `m * d` stays below 2^32, which `K` sees to for the console's own reciprocal. A PC card's may be a step
+    /// of the last place larger (D3D allows it): `-d * m` is then a small number below 2^32 where it should be one above 0, `m` comes out twice as
+    /// large, and 2 by 3 is 3. With `K = 2^32 - 4096` every quotient is the exact one with a reciprocal up to four steps off either way, and two steps
+    /// up are still enough. (Worked out, and not what made walls in the shade black: `emit::set_host_divides`.)
+    pub(crate) fn nearer_reciprocals(&mut self) {
+        // (The number stands as a float's constant, or as a dword's behind a cast. `SDiv` of floats is their division.)
+        let console = |m: &Self, v: V| m.float_k(v).is_some_and(|k| k.to_bits() == 0x4F7F_FFFE);
+        let mut found = Vec::new();
+        for &i in self.blocks.iter().flat_map(|b| &b.body) {
+            let inst = &self.insts[i as usize];
+            if let Op::Bin(op @ (Bin::Mul | Bin::SDiv), x, y) = inst.op
+                && matches!(self.types[inst.ty.0 as usize], TypeDef::Float)
+                && (console(self, x) || console(self, y))
+            {
+                found.push((i, op, x, y));
+            }
+        }
+        if found.is_empty() {
+            return;
+        }
+        let ours = self.f32(0x4F7F_FFF0);
+        for (i, op, x, y) in found {
+            let [x, y] = [x, y].map(|v| if console(self, v) { ours } else { v });
+            self.insts[i as usize].op = Op::Bin(op, x, y);
+        }
+        let effects = self.effects();
+        self.drop_dead_insts(&effects);
+    }
+
     /// Takes off the check of each sum that cannot pass 2^32 anyway: `off + shift < shift ? off : off + shift` (`lower.rs` `shifted`) is
     /// the sum where the bounds of both say so, as for a place the code fixes and a shift of 12 bytes at most. Then the clamps idle by it.
     pub(crate) fn drop_idle_wraps(&mut self) {

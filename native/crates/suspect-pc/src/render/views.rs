@@ -306,6 +306,7 @@ const COUNTED: u8 = u8::MAX / CAME + 1;
 
 /// A slot that shows a texture of the files' kind.
 /// A view of a texture of ours nothing was done with yet: the slot shows nothing, in its turn `turn`.
+#[derive(Clone)]
 struct Unborn {
     slot: u32,
     turn: u32,
@@ -404,6 +405,8 @@ pub(crate) struct Views {
     shows: Box<[Mutex<HashMap<u32, Shown>>]>,
     /// Views of textures of ours nothing was done with so far, by the object: their slots show nothing.
     unborn: Mutex<Map<usize, Vec<Unborn>>>,
+    /// The views there are of each object's texture of ours: those shaders write one through are written anew when its twins come or go.
+    seen_in: Mutex<Map<usize, Vec<Unborn>>>,
     /// Counts each slot's writes: what a thread brings for an older one is let go.
     turns: Box<[AtomicU32]>,
     /// Which slots wait for a texture of the files ([`COMING`]). Whoever writes one has [`Places::making`] of the slot.
@@ -462,6 +465,7 @@ impl Views {
             described: Samplers::new(),
             shows: (0..SHARDS).map(|_| Mutex::new(HashMap::new())).collect(),
             unborn: Mutex::default(),
+            seen_in: Mutex::default(),
             turns: (0..TITLE).map(|_| AtomicU32::new(0)).collect(),
             waits: (0..TITLE).map(|_| AtomicU8::new(0)).collect(),
             keeps: (0..SHARDS).map(|_| Mutex::new(HashMap::new())).collect(),
@@ -558,8 +562,33 @@ impl Views {
         RING + block as u32 * BLOCK + n
     }
 
+    /// A slot that shows nothing, for programs that read it as a view of this kind, or write to it. The kind has to be right: what a
+    /// program finds in a view of another is not said in Direct3D.
+    fn nothing(&self, slot: u32, unordered: bool, dimension: u32) {
+        if !unordered {
+            return self.null(slot, dimension.clamp(1, 10));
+        }
+        #[cfg(test)]
+        tests::STANDS.with_borrow_mut(|s| s.remove(&slot));
+        self.says(slot, 0, 0, 0, 0);
+        let mut w = [0u32; 10];
+        (w[0], w[1]) = (28, dimension);
+        match dimension {
+            decode::BUFFER => (w[0], w[4], w[8]) = (39, 1, 1),
+            3 | 5 | 8 => w[4] = 1,
+            2 | 4 => {}
+            _ => w[1] = 4,
+        }
+        for h in [&self.plain, &self.seen] {
+            // SAFETY: a view of nothing in our own heap.
+            unsafe { self.device.CreateUnorderedAccessView(None, None, Some(&as_desc::<D3D12_UNORDERED_ACCESS_VIEW_DESC, 10>(&w)), h.at(slot)) };
+        }
+    }
+
     /// A slot of ours that shows nothing.
     pub(crate) fn null(&self, slot: u32, dimension: u32) {
+        #[cfg(test)]
+        tests::STANDS.with_borrow_mut(|s| s.remove(&slot));
         self.says(slot, 0, 0, 0, 0);
         let mut w = [0u32; 10];
         (w[0], w[1], w[2]) = (28, dimension, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
@@ -831,6 +860,8 @@ impl Views {
     }
 
     fn texture(&self, slot: u32, resource: &ID3D12Resource, words: Option<&[u32; 10]>, unordered: bool) {
+        #[cfg(test)]
+        tests::STANDS.with_borrow_mut(|s| s.insert(slot, windows::core::Interface::as_raw(resource) as usize));
         for h in [&self.plain, &self.seen] {
             // SAFETY: a view of a live texture (the slot keeps it), in our own heap.
             unsafe {
@@ -1145,6 +1176,46 @@ impl Views {
         }
     }
 
+    fn seen_in(&self) -> MutexGuard<'_, Map<usize, Vec<Unborn>>> {
+        self.seen_in.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Notes a view in the books, which forget those that were written over on the way.
+    fn note_in(&self, books: &mut Map<usize, Vec<Unborn>>, object: usize, v: Unborn) {
+        let its = books.entry(object).or_default();
+        if its.len() > 64 {
+            its.retain(|v| self.turns[v.slot as usize].load(Relaxed) == v.turn);
+        }
+        its.push(v);
+    }
+
+    /// The twins of an object's depth texture came or went: the slots shaders write it through show what there is now, and so do copies of them made for
+    /// a draw from here on.
+    pub(crate) fn twins_changed(&self, object: usize) {
+        let all = self.seen_in().get(&object).cloned().unwrap_or_default();
+        for v in all.iter().filter(|v| v.unordered) {
+            {
+                let _making = self.places.making(v.slot);
+                if self.turns[v.slot as usize].load(Relaxed) != v.turn {
+                    continue;
+                }
+                let Some(tex) = self.textures.get(object).filter(|t| t.fits(&Shape::of(&v.shape))) else { continue };
+                self.shows_own(v.slot, &tex, v.words.as_ref(), true);
+            }
+            self.tell_borrowers(v.slot);
+        }
+        self.went.fetch_add(1, Relaxed);
+    }
+
+    /// The slot shows the texture of ours, through a view it has. A depth texture without twins has nothing for shaders to write.
+    fn shows_own(&self, slot: u32, tex: &Tex, words: Option<&[u32; 10]>, unordered: bool) {
+        let Some((view, part)) = tex.view(words, unordered) else { return };
+        match tex.viewed(unordered, part.plane) {
+            Some(resource) => self.texture(slot, &resource, Some(&view), unordered),
+            None => self.nothing(slot, unordered, words.map_or(4, |w| w[1].clamp(2, 10))),
+        }
+    }
+
     fn unborn(&self) -> MutexGuard<'_, Map<usize, Vec<Unborn>>> {
         self.unborn.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -1385,11 +1456,7 @@ impl Views {
                 // (Whoever makes it now puts it into the books first and looks here after that.)
                 tex = self.textures.fitting(object, shape);
                 if tex.is_none() {
-                    let its = unborn.entry(object).or_default();
-                    if its.len() > 64 {
-                        its.retain(|v| self.turns[v.slot as usize].load(Relaxed) == v.turn);
-                    }
-                    its.push(Unborn { slot, turn, shape: *shape, words: words.copied(), unordered });
+                    self.note_in(&mut unborn, object, Unborn { slot, turn, shape: *shape, words: words.copied(), unordered });
                     return;
                 }
             } else if unordered {
@@ -1399,11 +1466,19 @@ impl Views {
                 return nothing();
             }
         }
-        match tex.as_ref().and_then(|t| t.view(words, unordered)) {
-            Some((words, part)) => {
-                let tex = tex.expect("it has a view");
-                self.turn(slot, Some(Keep::Ours(tex.clone())));
-                self.texture(slot, tex.viewed(unordered, part.plane), Some(&words), unordered);
+        match tex.as_ref().filter(|t| t.view(words, unordered).is_some()) {
+            Some(tex) => {
+                let turn = self.turn(slot, Some(Keep::Ours(tex.clone())));
+                if !Self::of_ring(slot) {
+                    // (Whoever makes twins now makes them first and looks here after that. Only what shaders write has any.)
+                    if unordered && tex.twinned {
+                        self.note_in(&mut self.seen_in(), object, Unborn { slot, turn, shape: *shape, words: words.copied(), unordered });
+                    }
+                } else if unordered {
+                    // (The draw this view is for writes it.)
+                    self.textures.to_be_written(object, tex);
+                }
+                self.shows_own(slot, tex, words, unordered);
             }
             None => {
                 self.turn(slot, None);
@@ -1734,6 +1809,7 @@ impl Hears for Views {
 
     fn gone(&self, object: usize, address: u64, _: bool) {
         self.unborn().remove(&object);
+        self.seen_in().remove(&object);
         self.textures.let_go(object, address);
         if files::is_handle(address) {
             self.files.object_gone(address);
@@ -1881,6 +1957,59 @@ mod tests {
         }
     }
     use crate::render::testgpu::Gpu;
+
+    thread_local! {
+        /// The texture each slot shows, by this thread.
+        pub(super) static STANDS: std::cell::RefCell<HashMap<u32, usize>> = std::cell::RefCell::default();
+    }
+
+    /// The engine makes views for shaders to write its depth textures through when it makes those, and hardly ever writes one: such a slot shows
+    /// something from the first time on that it does, whether the view was there before or comes later.
+    #[test]
+    fn views_shaders_write_depth_through_wait_for_the_first_time_they_do() {
+        let Some(gpu) = Gpu::get() else { return };
+        let space = Arc::new(Space::new(&gpu.device).expect("space"));
+        let textures = Arc::new(Textures::new(&gpu.device).expect("textures"));
+        let tables = Arc::new(Mapped::new(&gpu.device, WORDS + 65536).expect("tables"));
+        let v = Views::new(&gpu.device, space, textures.clone(), tables, Files::new(&gpu.device).expect("the books")).expect("views");
+        let of = Arc::downgrade(&v);
+        textures.on_birth(Box::new(move |object| of.upgrade().expect("the views").born(object)));
+        let of = Arc::downgrade(&v);
+        textures.on_twins(Box::new(move |object| of.upgrade().expect("the views").twins_changed(object)));
+        const OBJECT: usize = 0x7000;
+        let shape = [3, 0, 0, 0, 64, 0, 64, 1 | 1 << 16, 20, 1, 0, 0, 2 | 4, 0];
+        let (depth, stencil) = ([41, 4, 0, 0, 0, 0, 0, 0, 0, 0], [62, 4, 0, 1, 0, 0, 0, 0, 0, 0]);
+        let stands = |slot: u32| STANDS.with_borrow(|s| s.get(&slot).copied().unwrap_or(0));
+        // One view from before anything was done with the texture, one after; and one to read it.
+        v.own(200, OBJECT, &shape, Some(&depth), true);
+        let t = textures.of(OBJECT, &shape).expect("a texture");
+        v.own(201, OBJECT, &shape, Some(&stencil), true);
+        v.own(202, OBJECT, &shape, Some(&[46, 4, 0x1688, 0, 0, 1, 0, 0, 0, 0]), false);
+        let raw = |r: Option<ID3D12Resource>| r.map_or(0, |r| windows::core::Interface::as_raw(&r) as usize);
+        assert_eq!([200, 201, 202].map(stands), [0, 0, raw(t.viewed(false, 0))]);
+        let went = v.went();
+        textures.to_be_written(OBJECT, &t);
+        let both = || [raw(t.viewed(true, 0)), raw(t.viewed(true, 1))];
+        assert!(both()[0] != 0 && both()[1] != 0 && both()[0] != both()[1]);
+        assert_eq!([200, 201].map(stands), both());
+        assert_ne!(v.went(), went, "copies of the views are looked at again");
+        // A view that comes later shows them at once. One that was written over shows its own.
+        v.own(203, OBJECT, &shape, Some(&depth), true);
+        v.turn(201, None);
+        v.null(201, 4);
+        assert_eq!([203, 201].map(stands), [both()[0], 0]);
+        // A view for one draw is there because that draw writes it.
+        const OTHER: usize = 0x8000;
+        let other = textures.of(OTHER, &shape).expect("a texture");
+        assert!(other.twins().is_none());
+        v.own(RING, OTHER, &shape, Some(&depth), true);
+        assert!(other.twins().is_some());
+        // When the object goes, nobody looks for its views any more.
+        v.gone(OBJECT, 0, true);
+        assert!(v.seen_in().is_empty());
+        let said = gpu.complaints();
+        assert!(said.is_empty(), "{}", said.join(" | "));
+    }
 
     const NOTHING: Says = Says::Constant { address: 0, size: 0 };
 

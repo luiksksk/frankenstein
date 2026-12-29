@@ -201,11 +201,11 @@ void comp_main()
     precise float _234 = 1.0f / float(_167);
     precise float _235 = 1.0f / float(_227);
     precise float _236 = 1.0f / float(_177);
-    precise float _237 = 4294966784.0f * _231;
-    precise float _242 = 4294966784.0f * _234;
+    precise float _237 = 4294963200.0f * _231;
+    precise float _242 = 4294963200.0f * _234;
     bool _243 = _234 == 0.0f;
-    precise float _245 = 4294966784.0f * _235;
-    precise float _249 = 4294966784.0f * _236;
+    precise float _245 = 4294963200.0f * _235;
+    precise float _249 = 4294963200.0f * _236;
     bool _250 = _236 == 0.0f;
     uint _253 = WaveReadLaneFirst(uint((_231 == 0.0f) ? 0.0f : _237));
     uint _256 = WaveReadLaneFirst(uint((_235 == 0.0f) ? 0.0f : _245));
@@ -221,7 +221,7 @@ void comp_main()
     uint _291 = _281 ? (_279 - _227) : _279;
     uint _292 = _187 >> 3u;
     precise float _295 = 1.0f / float(_292);
-    precise float _296 = 4294966784.0f * _295;
+    precise float _296 = 4294963200.0f * _295;
     uint _300 = WaveReadLaneFirst(uint((_295 == 0.0f) ? 0.0f : _296));
     uint _312 = uint((uint64_t(_291) * uint64_t(_300 + uint((uint64_t(_300) * uint64_t((-_292) * _300)) >> 32ull))) >> 32ull);
     uint _314 = _291 - (_312 * _292);

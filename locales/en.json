@@ -859,6 +859,7 @@
         "look.start.picture_preset.low": "Low",
         "look.start.picture_preset.max": "Max (highest quality)",
         "look.start.picture_preset.medium": "Medium",
+        "look.start.picture_preset.mediumhigh": "Medium-high (Series X, 1080p)",
         "look.start.picture_preset.ultra": "Ultra performance",
         "look.start.picture_preset.veryhigh": "Very high",
         "look.start.pipeline_release.about": "On: pipelines made ahead are let go until a draw asks for them: less RAM. Try off if the game hitches.",

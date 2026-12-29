@@ -319,9 +319,40 @@ impl Drop for Shared {
 /// Before the game begins: has everything compiled that is missing for this card, its driver and these programs. Whatever comes of it, the game can
 /// begin behind this; what is not kept is compiled when it is first drawn with.
 pub(super) fn before_play(device: &ID3D12Device, places: &Places) {
-    let Some(folder) = folder(places) else { return };
+    if BEFORE_THE_CARD.load(Relaxed) {
+        return;
+    }
     // (Why there is no card to name is said where what is kept is opened.)
     let Ok(head) = compiled::card(device) else { return };
+    compiled_for(&head, places, &depends(places));
+}
+
+/// `1`: on AMD's cards what is missing is compiled before this process has a device. Not by itself: a player with an AMD card has the second start
+/// come almost at once and no stutter with the usual order (29 Dec 2026), so what is said at [`before_the_card`] does not happen on every PC.
+const AMD_FIRST: &str = "SUSPECT_NATIVE_PC_RENDER_AMD_FIRST";
+/// [`before_the_card`] saw to it.
+static BEFORE_THE_CARD: AtomicBool = AtomicBool::new(false);
+
+/// [`before_play`] for a PC whose first card is one of AMD's. Call it before this process has a device.
+///
+/// AMD's driver gives each process that has the card open at the same time an archive of its own, by a number (`….0.parc`, `….1.parc`), and keeps nothing
+/// of one that had to make its archive while another had the first: all of the game's pipelines were compiled for minutes before play, and the
+/// game compiled them once more while one played. (From an earlier port, origin: NOTICE.md.)
+pub fn before_the_card(places: &Places) {
+    if !std::env::var(AMD_FIRST).is_ok_and(|v| v.trim() == "1") {
+        return;
+    }
+    let Some(head) = card::amd_comes_first() else { return };
+    // (Direct3D's build is only known behind the first device: so the file it comes from is looked at.)
+    let direct3d = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.join(r"D3D12\D3D12Core.dll")));
+    let files: Vec<PathBuf> = depends(places).into_iter().chain(direct3d).collect();
+    BEFORE_THE_CARD.store(true, Relaxed);
+    compiled_for(&head, places, &files);
+}
+
+/// `head` names the card, `files` are what the pipelines are made of.
+fn compiled_for(head: &[u8], places: &Places, files: &[PathBuf]) {
+    let Some(folder) = folder(places) else { return };
     let asked = std::env::var(LOOKS).unwrap_or_default();
     if asked.trim() == "0" {
         tracing::info!("PC renderer: whether pipelines are missing is not looked at before play ({LOOKS}=0)");
@@ -332,7 +363,7 @@ pub(super) fn before_play(device: &ID3D12Device, places: &Places) {
         return;
     }
     let Ok(program) = std::env::current_exe() else { return };
-    let ready = Ready::new(&folder, &program, &head, &depends(places));
+    let ready = Ready::new(&folder, &program, head, files);
     if ready.is() {
         return;
     }

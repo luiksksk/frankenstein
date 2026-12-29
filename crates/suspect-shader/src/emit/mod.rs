@@ -307,13 +307,23 @@ thread_local! {
 /// program tests no float class and no factor may be infinite (`lower.rs`). With `0`,
 /// every translation is as it was before the switch. Part of the translation: the shader
 /// cache keys on it ([`crate::SWITCHES`]).
+///
+/// Off by itself on an AMD card ([`set_radeon`]): there the `fast` flag lets the driver's compiler suppose that no number is infinite or none
+/// at all, and take out what guards against them: black patches in the shade in Mandy (an RX 6650 XT). `1` turns it on there too. (After Mandy's
+/// classic renderer, GPL-3.0-or-later: NOTICE.md. The black walls of an RX 7600 here were a division: [`set_host_divides`].)
 pub(crate) fn fast_fp() -> bool {
     #[cfg(test)]
     if let Some(on) = TEST_FAST_FP.get() {
         return on;
     }
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| on_by_default(std::env::var("SUSPECT_NATIVE_FAST_FP").ok().as_deref()))
+    static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    let asked = *ASKED.get_or_init(|| std::env::var("SUSPECT_NATIVE_FAST_FP").ok().map(|v| on_by_default(Some(&v))));
+    asked.unwrap_or_else(|| radeon().is_none())
+}
+
+/// Whether programs of our own stand in the pack in the form without the `fast` flag, as the translations are ([`fast_fp`]): on an AMD card.
+pub fn exact_programs() -> bool {
+    radeon().is_some() && !fast_fp()
 }
 
 /// `SUSPECT_NATIVE_CLASS_CONE=1` (off), with [`fast_fp`]: in a program that
@@ -347,6 +357,19 @@ pub fn set_lean(on: bool) {
 
 pub fn lean() -> bool {
     LEAN.load(std::sync::atomic::Ordering::Relaxed) && !PLAIN.get()
+}
+
+static HOST_DIVIDES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// For the programs of the native renderer's pack, in this process: whole numbers are divided by the host itself, in place of the console's
+/// own sequence by a float's reciprocal (`bitcode::opt::lean`, `lean_divide`). On every card: what the sequence gave left the probes of the
+/// traced light, and with them walls and floors in the shade, black.
+pub fn set_host_divides(on: bool) {
+    HOST_DIVIDES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn host_divides() -> bool {
+    HOST_DIVIDES.load(std::sync::atomic::Ordering::Relaxed) && !PLAIN.get()
 }
 
 /// An AMD card programs are made for with the care its driver wants ([`set_radeon`]).

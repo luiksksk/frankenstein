@@ -5,6 +5,17 @@ use super::*;
 
 /// Room for builds to work in, at first. A build that needs more gets it.
 const BENCH: u64 = 32 << 20;
+/// The same on a card with little memory ([`super::super::card::small`]): there are eight of them, and what is left over is of use to nobody else.
+const BENCH_SMALL: u64 = 8 << 20;
+/// `SUSPECT_NATIVE_BUILDS_ROOM_MB`: so many MiB on every card.
+fn bench_bytes() -> u64 {
+    static SAID: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    let said = *SAID.get_or_init(|| std::env::var("SUSPECT_NATIVE_BUILDS_ROOM_MB").ok().and_then(|v| v.trim().parse().ok()).filter(|mib| (1..=256).contains(mib)));
+    begins_with(said, super::super::card::small())
+}
+fn begins_with(said: Option<u64>, small: bool) -> u64 {
+    said.map_or(if small { BENCH_SMALL } else { BENCH }, |mib| mib.next_power_of_two() << 20)
+}
 /// Threads of a group of our programs, and what one thread of the unpacking of triangles does.
 const THREADS: u32 = 64;
 const TRIANGLES_A_THREAD: u32 = 2;
@@ -159,6 +170,30 @@ impl Recorder {
                 r.rays.nothing
             }
         }
+    }
+
+    /// Whether a program of `plan` would trace a structure that is named but not built. (Where none is named it gets the empty one, or on RDNA 2 waits
+    /// as well.)
+    ///
+    /// # Safety
+    /// As [`Recorder::begin`].
+    pub(super) unsafe fn traces_unbuilt(&mut self, n: usize, roots: &Roots, plan: &Plan) -> bool {
+        let r = self.shared();
+        for v in plan.stages.iter().flat_map(|s| &s.structures) {
+            // SAFETY: the caller's.
+            let Some(at) = roots.table_at(v.slot).and_then(|i| unsafe { self.structure_named(n, i, v.entry) }) else {
+                if r.rays.unnamed() {
+                    r.why_of("work left out: no structure for rays is named for it", || format!("slot {} entry {}", v.slot, v.entry));
+                    return true;
+                }
+                continue;
+            };
+            if r.rays.at(at).is_none_or(|(_, built)| built.is_none()) {
+                r.why_of("work left out: its structure for rays is not built yet", || format!("{at:#x}"));
+                return true;
+            }
+        }
+        false
     }
 
     /// The address in the record there, whether something is built at it or not.
@@ -425,7 +460,7 @@ impl Recorder {
         }
         if self.bench.as_ref().is_none_or(|b| bytes > b.bytes) {
             let r = self.shared();
-            let bytes = bytes.next_power_of_two().max(BENCH);
+            let bytes = bytes.next_power_of_two().max(bench_bytes());
             let buffer = rays::own_buffer(&r.device, bytes)?;
             // SAFETY: a plain query.
             let va = unsafe { buffer.GetGPUVirtualAddress() };
@@ -534,3 +569,14 @@ impl Recorder {
 
 /// (The least a packed buffer is, for a source that says nothing.)
 const _: () = assert!(PACKED_HEAD == 12 && NOWHERE == u32::MAX);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_small_card_gives_less_room_to_builds_unless_somebody_says_how_much() {
+        assert_eq!([begins_with(None, false), begins_with(None, true)], [BENCH, BENCH_SMALL]);
+        assert_eq!([begins_with(Some(12), false), begins_with(Some(32), true)], [16 << 20, 32 << 20]);
+    }
+}

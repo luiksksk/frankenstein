@@ -1,4 +1,4 @@
-# Frankenstein 0.2.1 (beta de teste)
+# Frankenstein 0.2.2 (beta de teste)
 
 *English summary at the end.*
 
@@ -6,7 +6,26 @@ Programa para rodar no Windows a **sua própria cópia** do jogo. É uma versão
 
 **O jogo não vem junto: você precisa ter a sua cópia.** Quase todos os shaders são gerados no seu PC, a partir dela. Uma parte menor já vem no programa: são versões corrigidas herdadas do Suspect Native e do Darner, escritas a partir dos shaders do jogo.
 
-## Novidades da 0.2.1
+## Novidades da 0.2.2
+
+- **Superfícies pretas em placas AMD (paredes, pisos, placas e madeira na sombra): achamos de onde vem.** O jogo divide números inteiros com uma conta aproximada, feita para o console. Em um dos shaders da luz indireta essa conta sai errada no PC, e a luz não chega às superfícies na sombra. Em placa NVIDIA o Frankenstein já deixava a própria placa fazer a divisão; nas outras, não. Agora deixa em todas. **Como testamos:** rodamos os shaders de AMD numa RTX 3060, o mesmo defeito apareceu, e com o conserto ele sumiu. **Falta confirmar numa placa AMD de verdade:** se você tem uma, conte para nós. Em placas AMD e Intel os shaders são refeitos uma vez, então a primeira abertura demora.
+- **Predefinição nova, Média-alta:** no menu (**F1**), é a *Alta* (o jogo como no Xbox Series X) em 1920x1080 em vez de 2560x1440. Nas nossas fotos ela é quase igual à *Média*, que é mais rápida. **Para jogar em placas de 8 GB, use a *Média*.**
+- **Menos memória da placa:** o jogo deixou de guardar cópias que ninguém usava (uns 150 a 190 MB nos nossos testes), o que não aparece mais na tela sai primeiro quando a placa enche, e o que o Windows tira da placa volta quando há espaço.
+- **Menos travadas na primeira vez:** a lista de shaders que ficam prontos antes de jogar era feita quase só com o preset Médio. Agora ela inclui os presets altos, mais lugares do mapa, noite e chuva.
+- **Ray tracing desligado gasta menos processador:** o jogo não prepara mais, a cada quadro, uma cena que ninguém ia usar.
+- **Placas RX 7000:** dois cuidados tirados do projeto Mandy, contra travamentos do driver da AMD. **Não testados aqui**, porque não temos placa AMD.
+
+### Predefinições medidas
+
+RTX 3060 12 GB com o jogo limitado a 7 GB de memória de vídeo, que é mais ou menos o que sobra numa placa de 8 GB. DLSS na qualidade, ray tracing desligado, pedestres e trânsito normais, 1 minuto andando pela mesma rua ao meio-dia, uma sessão de cada. **Uma placa de 8 GB de verdade pode dar outro resultado.**
+
+| Predefinição | FPS médio | Quadros acima de 40 ms |
+|---|---|---|
+| Média | 37,9 | 40 |
+| Média-alta (nova) | 34,3 | 105 |
+| Alta | 29,9 | 256 |
+
+### Da 0.2.1
 
 - **O programa baixa sozinho os arquivos de DLSS, FSR e XeSS.** Ele não pergunta mais: na primeira abertura, busca do GitHub da NVIDIA (só em placas RTX, cerca de 120 MB), da AMD (85 MB) e da Intel (75 MB) o que a sua placa pode usar, uma vez só. Assim, tudo que o menu oferece já está pronto. Para voltar a perguntar, defina a variável de ambiente `SUSPECT_NATIVE_NO_FETCH` como `1`.
 - **XeSS que não aplicava:** na 0.2.0, quem escolhia `xess` no menu ficava sem os arquivos da Intel, e o jogo seguia com outro upscaler. Agora eles já estão lá. Se faltarem, o jogo os baixa ao escolher, o menu mostra o andamento e o XeSS entra sem reiniciar.
@@ -54,7 +73,7 @@ O menu de opções abre com **F1**. Configurações e saves ficam em `%LOCALAPPD
 
 ## Atualizações
 
-Ao abrir com dois cliques, o programa olha nesta página do GitHub se existe uma versão nova e **pergunta antes de baixar**. Ele confere o SHA-256, troca o próprio `.exe` e abre o jogo. Saves, configurações e shaders já prontos ficam onde estão. Uma versão nova pode precisar refazer uma parte dos shaders: **é o caso da 0.2.1, então a primeira abertura dela demora mais.**
+Ao abrir com dois cliques, o programa olha nesta página do GitHub se existe uma versão nova e **pergunta antes de baixar**. Ele confere o SHA-256, troca o próprio `.exe` e abre o jogo. Saves, configurações e shaders já prontos ficam onde estão. Uma versão nova pode precisar refazer uma parte dos shaders: **pode ser o caso da 0.2.2, e então a primeira abertura dela demora mais.**
 
 - **Voltar para a versão anterior:** ela fica na mesma pasta como `frankenstein.exe.old`. Apague o `frankenstein.exe` e tire o `.old` do nome.
 - **Desligar:** defina a variável de ambiente `SUSPECT_NATIVE_NO_UPDATE` como `1`.
@@ -73,7 +92,7 @@ Existem ports falsos e comentários com comandos maliciosos circulando. Para nã
 Get-FileHash .\frankenstein.exe -Algorithm SHA256
 ```
 
-Código da versão 0.2.1: `07c84c0fcdef0512847f78d46e40261437414ccb4f161fbb11b79bfadf27affb`
+Código da versão 0.2.2: `b4efacb5164fbed62903daaabd026f14cb56bb38f3745a5eefe99e04211a7710`
 
 - **Segunda opinião:** você pode enviar o arquivo ao [VirusTotal](https://www.virustotal.com/). Um ou outro antivírus pode dar alarme falso, porque o programa não tem assinatura digital e troca o próprio arquivo ao atualizar.
 
@@ -93,7 +112,7 @@ O programa não tem telemetria e não envia dados seus. Ele acessa a internet pa
 
 ### Números medidos
 
-**São da versão 0.1.0.** As versões 0.2.0 e 0.2.1 ainda não foram medidas da mesma forma.
+**São da versão 0.1.0.** As versões 0.2.x ainda não foram medidas da mesma forma; as predefinições medidas na 0.2.2 estão lá em cima.
 
 RTX 3060 12 GB, Ryzen 5 5600GT, 16 GB de RAM, 1920x1080 com DLSS *Ultra Quality* (77% da resolução), ray tracing no baixo. **As opções eram de um perfil ajustado à mão, não as de fábrica:** pedestres e trânsito em 10%, grama a 25% da distância, sombras no alto, árvores e partículas no baixo. Com a rua cheia, o FPS cai. Voltas de 1 minuto pela mesma rua: as de dia e de noite logo depois de uma instalação do zero, e as com chuva em outra sessão, com a chuva travada do começo ao fim. São quadros feitos pelo jogo, **sem contar quadros gerados**.
 
@@ -144,7 +163,8 @@ Frankenstein is a beta fan project that runs **your own copy** of the game (vers
 - Put `frankenstein.exe` next to `game_scarlett_master.exe` and double-click it. The first start compiles shaders and takes a while.
 - Only tested on an RTX 3060 12 GB. Support for cards without mesh shaders is experimental and has never run on a real one. **We are looking for testers.**
 - Stutters can still happen, mostly in the first sessions. Places you have not visited yet can pause for a few seconds until background preparation is done; set `SUSPECT_NATIVE_FULL_PREPARE=1` to prepare everything before playing (about 21 minutes here).
-- **New in 0.2.1:** the DLSS (RTX cards only), FSR and XeSS files are downloaded without asking, from NVIDIA's, AMD's and Intel's own GitHub (`SUSPECT_NATIVE_NO_FETCH=1` brings the question back); picking XeSS in the F1 menu works at once, without a restart; XeSS frame generation still needs one. Fixes for black textures and for the lighting on AMD cards: they pass our tests, but we have no AMD card to confirm them in the game. Frame generation tries again after running out of memory instead of staying off. XeSS upscaling, frame generation (2x) and the download ran in the game here, in short sessions on an RTX 3060. The first start takes longer than usual.
+- **New in 0.2.2:** on AMD cards, the source of the black walls and floors in the shade is found: the game divides whole numbers by an approximation made for the console, which comes out wrong on a PC in one of the programs for the light around. The card now divides itself, as it already did on NVIDIA cards. We saw the same black surfaces on an RTX 3060 with the shaders for AMD cards, and they are gone there with the fix; it is not yet confirmed on an AMD card. The shaders are made once more on AMD and Intel cards; a new preset, *Medium-high* (*High*, the Xbox Series X settings, at 1920x1080; it looks almost the same as *Medium*, which is faster and the one to use on 8 GB cards); less video memory used; more shaders made before play, so fewer first-time stutters with the higher presets; less processor work with ray tracing off; two precautions for RX 7000 cards by way of the Mandy project, not tested here because we have no AMD card. Measured on an RTX 3060 limited to 7 GB, DLSS quality, ray tracing off, one session each: Medium 37.9 fps, Medium-high 34.3, High 29.9.
+- **In 0.2.1:** the DLSS (RTX cards only), FSR and XeSS files are downloaded without asking, from NVIDIA's, AMD's and Intel's own GitHub (`SUSPECT_NATIVE_NO_FETCH=1` brings the question back); picking XeSS in the F1 menu works at once, without a restart; XeSS frame generation still needs one. Fixes for black textures and for the lighting on AMD cards: they pass our tests, but we have no AMD card to confirm them in the game. Frame generation tries again after running out of memory instead of staying off. XeSS upscaling, frame generation (2x) and the download ran in the game here, in short sessions on an RTX 3060. The first start takes longer than usual.
 - Back up your save first. Report problems in Issues with your GPU, RAM and driver version.
 - **Fake ports with malware exist: download only from this page.** Every release is scanned by Microsoft Defender and ClamAV on GitHub's machines ([public results](https://github.com/luiksksk/frankenstein/actions/workflows/antivirus.yml)). Compare the SHA-256 with `SHA256SUMS.txt`.
 - No telemetry. It checks this GitHub page for new versions and asks before updating (`SUSPECT_NATIVE_NO_UPDATE=1` turns that off).

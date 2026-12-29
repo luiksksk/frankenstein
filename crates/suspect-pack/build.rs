@@ -36,6 +36,8 @@ struct Job<'a> {
     raw: bool,
     /// Its rays all miss (`no_rays.hlsli`), for a card that refuses a program that traces.
     no_rays: bool,
+    /// Without the `fast` flag on any operation (`-Gis`), for AMD's cards: their compiler takes the guards against numbers without end out otherwise.
+    exact: bool,
 }
 
 fn main() {
@@ -53,19 +55,22 @@ fn main() {
         .collect();
     sources.sort();
     // Each as it is, and those with a `.tabled` file with their views at registers too.
-    let mut jobs: Vec<Job> = sources.iter().map(|(name, from)| Job { name: name.clone(), from, tabled: false, raw: false, no_rays: false }).collect();
-    jobs.extend(sources.iter().filter(|(name, _)| root.join(format!("{name}.tabled")).is_file()).map(|(name, from)| Job { name: format!("{name}.tabled"), from, tabled: true, raw: false, no_rays: false }));
+    let mut jobs: Vec<Job> = sources.iter().map(|(name, from)| Job { name: name.clone(), from, tabled: false, raw: false, no_rays: false, exact: false }).collect();
+    jobs.extend(sources.iter().filter(|(name, _)| root.join(format!("{name}.tabled")).is_file()).map(|(name, from)| Job { name: format!("{name}.tabled"), from, tabled: true, raw: false, no_rays: false, exact: false }));
     // And those that trace once more without.
     let traces = |name: &str| root.join(format!("{name}.views")).is_file();
-    jobs.extend(sources.iter().filter(|(name, _)| traces(name)).map(|(name, from)| Job { name: format!("{name}.no-rays"), from, tabled: false, raw: false, no_rays: true }));
+    jobs.extend(sources.iter().filter(|(name, _)| traces(name)).map(|(name, from)| Job { name: format!("{name}.no-rays"), from, tabled: false, raw: false, no_rays: true, exact: false }));
+    // And both once more for AMD's cards. (Views at registers and the raw forms are for NVIDIA's alone.)
+    let exact: Vec<Job> = jobs.iter().filter(|j| !j.tabled).map(|j| Job { name: format!("{}.exact", j.name), exact: true, ..*j }).collect();
     let raw: Vec<Job> = jobs.iter().filter(|j| j.name.starts_with(RAW.0)).map(|j| Job { name: format!("{}.raw", j.name), raw: true, ..*j }).collect();
     assert!(!raw.is_empty(), "{} is not there for its raw form", RAW.0);
     jobs.extend(raw);
+    jobs.extend(exact);
     let (next, failed) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
     std::thread::scope(|s| {
         for _ in 0..4 {
             s.spawn(|| {
-                while let Some(Job { name, from, tabled, raw, no_rays }) = jobs.get(next.fetch_add(1, Relaxed)) {
+                while let Some(Job { name, from, tabled, raw, no_rays, exact }) = jobs.get(next.fetch_add(1, Relaxed)) {
                     let profile = match name.split('.').nth(1).expect("two parts") {
                         "compute" => "cs_6_6",
                         "pixel" => "ps_6_6",
@@ -89,6 +94,7 @@ fn main() {
                     let run = Command::new(&dxc)
                         .args(["-nologo", "-T", profile, "-E", "main", "-HV", "2021", "-O3", "-Qstrip_reflect", "-Qstrip_debug", "-DSUSPECT_NATIVE_VIEW_HEAP_SIZE=1000000u"])
                         .args(tabled.then_some("-DSUSPECT_NATIVE_PACK_TABLES"))
+                        .args(exact.then_some("-Gis"))
                         .arg("-I")
                         .arg(&root)
                         .arg(&source)
@@ -135,7 +141,12 @@ fn main() {
             false => "None".to_owned(),
         };
         let code = put(name.clone());
-        list += &format!("        Ours {{ hash: 0x{hash}, stage: {stage:?}, code: {code}, views: {}, interface: {}, tabled: {tabled}, raw: {raw}, no_rays: {no_rays}, registers: {} }},\n", text("views"), text("interface"), text("tabled"));
+        let exact = put(format!("{name}.exact"));
+        let exact_no_rays = match traces(name) {
+            true => format!("Some({})", put(format!("{name}.no-rays.exact"))),
+            false => "None".to_owned(),
+        };
+        list += &format!("        Ours {{ hash: 0x{hash}, stage: {stage:?}, code: {code}, views: {}, interface: {}, tabled: {tabled}, raw: {raw}, no_rays: {no_rays}, exact: {exact}, exact_no_rays: {exact_no_rays}, registers: {} }},\n", text("views"), text("interface"), text("tabled"));
     }
     list += "    ]\n}\n";
     std::fs::write(out.join("ours.bin"), &all).expect("our programs");

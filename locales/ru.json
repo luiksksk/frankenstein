@@ -820,6 +820,7 @@
     "look.start.picture_preset.low": "Низкий",
     "look.start.picture_preset.max": "Максимум (лучшее качество)",
     "look.start.picture_preset.medium": "Средний",
+    "look.start.picture_preset.mediumhigh": "Выше среднего (Series X, 1080p)",
     "look.start.picture_preset.ultra": "Ультра производительность",
     "look.start.picture_preset.veryhigh": "Очень высокий",
     "look.start.pipeline_release.about": "Вкл.: заранее созданные конвейеры освобождаются, пока их не запросит отрисовка: меньше ОЗУ. Попробуйте выключить, если игра подтормаживает.",

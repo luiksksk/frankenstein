@@ -826,6 +826,7 @@
         "look.start.picture_preset.low": "Niedrig",
         "look.start.picture_preset.max": "Max (beste Qualität)",
         "look.start.picture_preset.medium": "Mittel",
+        "look.start.picture_preset.mediumhigh": "Mittelhoch (Series X, 1080p)",
         "look.start.picture_preset.ultra": "Ultra-Leistung",
         "look.start.picture_preset.veryhigh": "Sehr hoch",
         "look.start.pipeline_release.about": "An: Vorab erstellte Pipelines werden freigegeben, bis ein Zeichenaufruf sie braucht: weniger RAM. Bei Rucklern aus probieren.",

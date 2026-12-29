@@ -208,7 +208,7 @@ uint f16_bits(float f)
 uint udiv_c(uint n, uint d)
 {
     P float r = rcp_c(float(d));
-    uint k = uint(lmul(asfloat(0x4f7ffffeu), r));
+    uint k = uint(lmul(asfloat(0x4f7ffff0u), r));
     k += mulhi_u32(k, (0u - d) * k);
     uint q = mulhi_u32(n, k);
     uint rem = n - q * d;

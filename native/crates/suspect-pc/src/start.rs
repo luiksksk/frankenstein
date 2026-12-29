@@ -198,6 +198,8 @@ fn set_up() -> Result<Option<usize>, String> {
     // SAFETY: the program of this build, by the hash of the file it was made from; nothing of it has run, and this is its first thread.
     unsafe {
         engine::threads::recording_threads(base);
+        // (Before this process has a device: see there.)
+        render::before_the_card(&places);
         render::card()?;
         scale::install(base)?;
         let hooks = suspect_game::hooks::hooks(title::BUILD).ok_or("the engine: there is no table for this build")?;

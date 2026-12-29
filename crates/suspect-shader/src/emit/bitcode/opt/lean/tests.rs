@@ -242,6 +242,94 @@ fn a_division_spelled_out_becomes_the_hosts_and_gives_the_same() {
 }
 
 #[test]
+fn a_division_by_what_may_be_nought_never_asks_the_host_for_one() {
+    let make = |m: &mut Module, b: usize, a: V, d: V| {
+        let zero = m.i32(0);
+        let minus = m.bin(b, Bin::Sub, zero, d);
+        console_division(m, b, a, d, minus)
+    };
+    let was = with_two(make);
+    let mut m = with_two(make);
+    m.lean_divide();
+    m.guard_divisions();
+    assert_eq!(count(&m, |op| matches!(op, Op::Bin(Bin::UDiv | Bin::URem, ..))), 1);
+    for a in NUMBERS.into_iter().chain([0]) {
+        for d in NUMBERS {
+            assert_eq!(run(&m, &[a, d]), run(&was, &[a, d]), "{a} by {d}");
+        }
+        // (Each value written is the last of what its call was given.)
+        let given: Vec<_> = run(&m, &[a, 0]).iter().take(2).map(|(_, of)| of.last().copied()).collect();
+        assert_eq!(given, [Some(u64::from(u32::MAX)), Some(u64::from(a))], "all ones, and what was to be divided as the rest");
+    }
+    // What it divides by is a choice, and never `d` as it came.
+    for &i in m.blocks.iter().flat_map(|b| &b.body) {
+        if let Op::Bin(Bin::UDiv | Bin::URem, _, by) = m.insts[i as usize].op {
+            assert!(matches!(m.lean_op_of(by), Some(Op::Select(..))));
+        }
+    }
+}
+
+/// The same with the reciprocal made larger by `up` steps of its last place, as a card may (D3D allows one), and with our constant for the console's.
+#[test]
+fn a_division_stands_a_reciprocal_that_is_rounded_up() {
+    // (`dword`: the console's constant as a dword's behind a cast, as the lowering has it where a register held it.)
+    let make = |up: u32, dword: bool| {
+        move |m: &mut Module, b: usize, a: V, d: V| {
+            let (i32t, f32t, zero) = (m.int(32), m.float(), m.i32(0));
+            let minus = m.bin(b, Bin::Sub, zero, d);
+            let all = console_division(m, b, a, d, minus);
+            if dword {
+                let (near, bits) = (m.f32(0x4F7F_FFFE), m.i32(0x4F7F_FFFE));
+                let cast = m.cast(b, Cast::Bitcast, bits, f32t);
+                let i = m.blocks[b].body.pop().unwrap();
+                m.blocks[b].body.insert(0, i);
+                for i in m.blocks[b].body.clone() {
+                    if let Op::Bin(Bin::Mul, x, _) = &mut m.insts[i as usize].op
+                        && *x == near
+                    {
+                        *x = cast;
+                    }
+                }
+            }
+            // (A sum with nought makes no instruction.)
+            if up == 0 {
+                return all;
+            }
+            // (The quotient's `1 / d` is the one division of floats there is.)
+            let of = |op: &Op| matches!(op, Op::Bin(Bin::SDiv, ..));
+            let r = *m.blocks[b].body.iter().find(|&&i| of(&m.insts[i as usize].op)).unwrap();
+            let bits = m.cast(b, Cast::Bitcast, V::Inst(r), i32t);
+            let step = m.i32(up);
+            let more = m.bin(b, Bin::Add, bits, step);
+            let larger = m.cast(b, Cast::Bitcast, more, f32t);
+            // (Behind the division, and read in its place.)
+            let made = { let body = &mut m.blocks[b].body; body.split_off(body.len() - 3) };
+            let at = m.blocks[b].body.iter().position(|&i| i == r).unwrap() + 1;
+            m.blocks[b].body.splice(at..at, made);
+            for i in m.blocks[b].body.clone() {
+                if let Op::Bin(Bin::Mul, _, y) = &mut m.insts[i as usize].op
+                    && *y == V::Inst(r)
+                {
+                    *y = larger;
+                }
+            }
+            all
+        }
+    };
+    let numbers: Vec<(u32, u32)> = NUMBERS.into_iter().chain([0]).flat_map(|a| NUMBERS.map(|d| (a, d))).collect();
+    // (Each value written is the last of what its call was given.)
+    let written = |m: &Module, a: u32, d: u32| run(m, &[a, d]).iter().take(2).map(|(_, of)| of.last().copied()).collect::<Vec<_>>();
+    let right = |m: &Module| numbers.iter().filter(|&&(a, d)| written(m, a, d) == [a / d, a % d].map(|v| Some(u64::from(v)))).count();
+    for (up, dword) in (0..=4).flat_map(|up| [(up, false), (up, true)]) {
+        let mut m = with_two(make(up, dword));
+        let console = right(&m);
+        assert_eq!(console == numbers.len(), up == 0, "{up}: the console's own constant stands no step");
+        m.nearer_reciprocals();
+        assert_eq!(right(&m), numbers.len(), "{up}");
+    }
+}
+
+#[test]
 fn a_rest_nobody_wants_the_quotient_of_is_the_hosts() {
     let make = |m: &mut Module, b: usize, a: V, d: V| {
         let zero = m.i32(0);

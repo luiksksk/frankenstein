@@ -228,7 +228,7 @@ void comp_main()
     uint _229 = (((_136 >> 16u) & 65535u) << 3u) + _78;
     uint _246 = asuint(T_1_192.Load(int3(uint2(_179, _183), 0u)).x);
     precise float _282 = 1.0f / float(_165);
-    precise float _284 = 4294966784.0f * _282;
+    precise float _284 = 4294963200.0f * _282;
     uint _290 = uint((_282 == 0.0f) ? 0.0f : _284);
     bool _291 = 256u > _207;
     bool _294 = 1u == (1u & (asuint(T_1_64.Load(int3(uint2(_179, _183), 0u)).x) >> 2u));

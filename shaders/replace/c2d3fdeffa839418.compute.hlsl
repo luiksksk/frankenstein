@@ -1960,7 +1960,7 @@ void comp_main()
                 precise float _1105 = 255.0f * _928.z;
                 precise float _1106 = 255.0f * _928.w;
                 uint _1110 = (uint(_1105) << 8u) | uint(_1103);
-                precise float _1112 = 4294966784.0f * _927;
+                precise float _1112 = 4294963200.0f * _927;
                 uint _1121 = uint((_927 == 0.0f) ? 0.0f : _1112);
                 precise float _1126 = _1019 * 2.0f;
                 precise float _1127 = _1126 + (-1.0f);
@@ -9555,7 +9555,7 @@ void comp_main()
                 precise float _32745 = 255.0f * _32579.z;
                 precise float _32746 = 255.0f * _32579.w;
                 uint _32750 = (uint(_32745) << 8u) | uint(_32744);
-                precise float _32752 = 4294966784.0f * _32578;
+                precise float _32752 = 4294963200.0f * _32578;
                 uint _32759 = uint((_32578 == 0.0f) ? 0.0f : _32752);
                 precise float _32764 = _32667 * 2.0f;
                 precise float _32765 = _32764 + (-1.0f);

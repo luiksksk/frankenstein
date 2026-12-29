@@ -662,6 +662,11 @@ impl Files {
         self.card.memory()
     }
 
+    /// Of those nobody has, the bytes the next textures can go into ([`Card::room_in_heaps`]).
+    pub(super) fn room_in_heaps(&self) -> u64 {
+        self.card.room_in_heaps()
+    }
+
     /// Of that, textures nobody has any more, which stay while there is room ([`Files::trim`]).
     pub(super) fn kept_for_later(&self) -> u64 {
         self.books().store.kept_bytes
@@ -1167,6 +1172,7 @@ impl Files {
 
     /// Sends textures to the card and shows them when they are there, until the process ends.
     pub(crate) fn work(&self) {
+        super::strayed::begin(self.card.luid());
         self.ranks.join();
         let mut worker = Worker::default();
         loop {
@@ -1250,6 +1256,9 @@ impl Files {
     /// Textures nobody shows go when the card has no room for them, or Windows hardly any memory left to promise: what lies on the card counts there too.
     fn trim(&self) {
         let budget = self.card.budget();
+        if let Some((room, used)) = budget {
+            self.card.fetch_back(super::strayed::bytes(), used, room);
+        }
         let (_, spare) = self.card.memory();
         // (While some lie beside the card, those nobody shows go first.)
         let (beside, _) = self.card.memory_beside();

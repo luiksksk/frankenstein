@@ -96,6 +96,8 @@ mod passes;
 pub mod pictures;
 mod present;
 mod listing;
+mod stale;
+mod strayed;
 mod looks;
 mod screen;
 pub(crate) mod sharpen;
@@ -157,7 +159,7 @@ mod indirect_cost;
 mod mesh_forms;
 
 pub(crate) use files::Landing;
-pub use prepare::{compile_everything, only_compiles};
+pub use prepare::{before_the_card, compile_everything, only_compiles};
 pub use start::{Places, install};
 
 /// Makes the device this renderer draws with. An error says what the PC's cards lack. Call once, before anything else asks for a device.
@@ -244,12 +246,20 @@ pub(crate) fn card_memory_used() -> Option<[u64; 2]> {
     card::memory_used()
 }
 
-/// What the game can still put on the card before that is near its limit; below nought: what is over. Textures that only stay for later make room.
+/// Whether rays find anything in this run: what the player chose and the card can do, settled when it is asked first.
+pub(crate) fn finds_with_rays() -> bool {
+    light::rays()
+}
+
+/// What the game can still put on the card before that is near its limit; below nought: what is over. Textures that only stay for later make room, and
+/// what is free in the heaps textures lie in is there already (`SUSPECT_NATIVE_ROOM_IN_HEAPS=0`: that counts as full).
 /// And whether the PC has memory to spare besides.
 pub(crate) fn card_memory_left() -> Option<(i64, bool)> {
+    static HOLES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let holes = *HOLES.get_or_init(|| stays_on("SUSPECT_NATIVE_ROOM_IN_HEAPS"));
     let [used, room] = card::memory_used()?;
-    let later = handles::files().map_or(0, |files| files.kept_for_later());
-    Some((limit::left([used.saturating_sub(later), room]), limit::ordinary_has(0)))
+    let [later, free] = handles::files().map_or([0, 0], |files| [files.kept_for_later(), if holes { files.room_in_heaps() } else { 0 }]);
+    Some((limit::left([used.saturating_sub(later).saturating_sub(free), room]), limit::ordinary_has(0)))
 }
 
 /// The card's name.
@@ -282,4 +292,9 @@ pub(crate) fn landed(landing: Landing, bytes: usize, ok: bool) {
 /// Streamed memory goes back to its pool, and others get it: nothing of it may be seen any more.
 pub(crate) fn memory_goes(address: usize, bytes: usize) {
     hooks::streamed_out(address, bytes);
+}
+
+/// Whether something that is on as a rule stays on: `variable` is not `0` (or `off`, `false`, `no`).
+pub(crate) fn stays_on(variable: &str) -> bool {
+    !std::env::var(variable).is_ok_and(|said| matches!(said.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
 }

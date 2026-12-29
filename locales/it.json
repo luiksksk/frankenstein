@@ -823,6 +823,7 @@
         "look.start.picture_preset.low": "Bassa",
         "look.start.picture_preset.max": "Max (qualità più alta)",
         "look.start.picture_preset.medium": "Media",
+        "look.start.picture_preset.mediumhigh": "Medio-alta (Series X, 1080p)",
         "look.start.picture_preset.ultra": "Ultra prestazioni",
         "look.start.picture_preset.veryhigh": "Molto alta",
         "look.start.pipeline_release.about": "Attivo: le pipeline create in anticipo vengono rilasciate finché un disegno non le chiede: meno RAM. Prova disattivo se il gioco scatta.",

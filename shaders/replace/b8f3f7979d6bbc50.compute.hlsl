@@ -131,7 +131,7 @@ uint view_shift(uint e) { return view_shifts.Load(min(e, 2097151u) << 2u); }
 void divide(uint n, uint d, out uint q, out uint r)
 {
     precise float rd = 1.0f / float(d);
-    precise float rds = 4294966784.0f * rd;
+    precise float rds = 4294963200.0f * rd;
     uint e = uint(rds);
     q = uint((uint64_t(n) * uint64_t(e + uint((uint64_t(e) * uint64_t((0u - d) * e)) >> 32ull))) >> 32ull);
     r = n - q * d;

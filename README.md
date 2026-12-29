@@ -1,10 +1,26 @@
-# Frankenstein 0.1.0 (beta de teste)
+# Frankenstein 0.2.0 (beta de teste)
 
 *English summary at the end.*
 
 Programa para rodar no Windows a **sua própria cópia** do jogo. É uma versão modificada do Suspect Native 3.0.1, que vem do Darner. Não tem relação com a Rockstar Games nem com a Take-Two, e não é oficial do Suspect nem do Darner.
 
 **O jogo não vem junto: você precisa ter a sua cópia.** Quase todos os shaders são gerados no seu PC, a partir dela. Uma parte menor já vem no programa: são versões corrigidas herdadas do Suspect Native e do Darner, escritas a partir dos shaders do jogo.
+
+## Novidades da 0.2.0
+
+- **Intel XeSS**, como upscaler e como gerador de quadros, em placas AMD, NVIDIA e Intel. O gerador faz 2x em qualquer placa e até 4x nas Intel Arc. Os arquivos são da Intel e não vêm no programa: ele oferece baixá-los do GitHub dela.
+- **Correção do FSR e do DLSS:** na 0.1.0, os arquivos que o programa baixava iam para uma pasta e o motor procurava em outra. Quem dependia desse download podia ficar sem FSR ou sem DLSS. Se você já baixou, eles passam a ser usados sem baixar de novo.
+- **Otimizações do Mandy e do Tequila:** contas de 16 bits em pares, alguns shaders mais curtos (só em placas NVIDIA) e outra divisão do trabalho entre os núcleos do processador. **A 0.2.0 saiu sem teste nosso dentro do jogo**, então ainda não sabemos quanto o FPS mudou.
+
+### Como ligar o XeSS
+
+1. No jogo, aperte **F1**, abra as opções de imagem e escolha `xess` no upscaler. Para gerar quadros, escolha `xess` também no gerador de quadros e ligue a geração em 2x.
+2. Feche e abra o jogo de novo. Ele pergunta se pode baixar os arquivos da Intel (cerca de 75 MB, uma vez só).
+3. Se perder a pergunta, este comando faz o mesmo:
+
+```powershell
+.\frankenstein.exe get-xess
+```
 
 ## O que muda em relação ao Suspect Native 3.0.1
 
@@ -29,14 +45,14 @@ Programa para rodar no Windows a **sua própria cópia** do jogo. É uma versão
 1. Faça uma cópia do seu save.
 2. Coloque o `frankenstein.exe` na pasta do jogo, ao lado de `game_scarlett_master.exe`.
 3. Abra com dois cliques.
-4. Ele pergunta se pode baixar os arquivos de DLSS ou FSR, direto dos sites da NVIDIA e da AMD.
+4. Ele pergunta se pode baixar os arquivos de DLSS ou FSR (ou de XeSS, se você escolher), direto do GitHub da NVIDIA, da AMD e da Intel.
 5. A primeira abertura demora: no nosso PC (Ryzen 5 5600GT e SSD SATA) levou 9 minutos. Deixe os shaders terminarem; é isso que evita a maior parte das travadas. Depois que você fechar o jogo, o programa continua preparando o resto por um tempo, com prioridade baixa. Se abrir o jogo de novo, ele para sozinho.
 
 O menu de opções abre com **F1**. Configurações e saves ficam em `%LOCALAPPDATA%\frankenstein`.
 
 ## Atualizações
 
-Ao abrir com dois cliques, o programa olha nesta página do GitHub se existe uma versão nova e **pergunta antes de baixar**. Ele confere o SHA-256, troca o próprio `.exe` e abre o jogo. Saves, configurações e shaders já prontos ficam onde estão. Uma versão nova pode precisar refazer uma parte dos shaders.
+Ao abrir com dois cliques, o programa olha nesta página do GitHub se existe uma versão nova e **pergunta antes de baixar**. Ele confere o SHA-256, troca o próprio `.exe` e abre o jogo. Saves, configurações e shaders já prontos ficam onde estão. Uma versão nova pode precisar refazer uma parte dos shaders: **é o caso da 0.2.0, então a primeira abertura dela demora mais.**
 
 - **Voltar para a versão anterior:** ela fica na mesma pasta como `frankenstein.exe.old`. Apague o `frankenstein.exe` e tire o `.old` do nome.
 - **Desligar:** defina a variável de ambiente `SUSPECT_NATIVE_NO_UPDATE` como `1`.
@@ -55,7 +71,7 @@ Existem ports falsos e comentários com comandos maliciosos circulando. Para nã
 Get-FileHash .\frankenstein.exe -Algorithm SHA256
 ```
 
-Código da versão 0.1.0: `3eef2414ed5e86bb62698fc2b7b7a21574954489398d3ad021260f051364ff2f`
+Código da versão 0.2.0: `7820c3cbd4f1b1b9a12c3ae248ddffbec2f46550b5a4218949eb76bef78e4c09`
 
 - **Segunda opinião:** você pode enviar o arquivo ao [VirusTotal](https://www.virustotal.com/). Um ou outro antivírus pode dar alarme falso, porque o programa não tem assinatura digital e troca o próprio arquivo ao atualizar.
 
@@ -63,7 +79,7 @@ Nenhum antivírus garante 100%. Por isso o código está todo aqui, e você pode
 
 ## Privacidade
 
-O programa não tem telemetria e não envia dados seus. Ele acessa a internet para ver se há versão nova no GitHub, para baixar os arquivos de DLSS ou FSR se você aceitar, e no modo multijogador, se você usar.
+O programa não tem telemetria e não envia dados seus. Ele acessa a internet para ver se há versão nova no GitHub, para baixar os arquivos de DLSS, FSR ou XeSS se você aceitar, e no modo multijogador, se você usar.
 
 ## Onde foi testado
 
@@ -74,6 +90,8 @@ O programa não tem telemetria e não envia dados seus. Ele acessa a internet pa
 | GTX 10, GTX 16, RX 400/500, Vega, RX 5000 | **Não testadas.** Podem não abrir, travar ou ter falhas de imagem |
 
 ### Números medidos
+
+**São da versão 0.1.0.** A 0.2.0 ainda não foi medida, nem com XeSS nem sem.
 
 RTX 3060 12 GB, Ryzen 5 5600GT, 16 GB de RAM, 1920x1080 com DLSS *Ultra Quality* (77% da resolução), ray tracing no baixo. **As opções eram de um perfil ajustado à mão, não as de fábrica:** pedestres e trânsito em 10%, grama a 25% da distância, sombras no alto, árvores e partículas no baixo. Com a rua cheia, o FPS cai. Voltas de 1 minuto pela mesma rua: as de dia e de noite logo depois de uma instalação do zero, e as com chuva em outra sessão, com a chuva travada do começo ao fim. São quadros feitos pelo jogo, **sem contar quadros gerados**.
 
@@ -97,6 +115,7 @@ A pior pausa foi de 0,6 segundo, para compilar um shader. São poucas sessões, 
 - **Ainda há travadas**, principalmente nas primeiras sessões. Num dos nossos testes, uma volta de 1 minuto teve 12 quadros acima de 100 ms, mesmo com tudo preparado. A causa ainda não está provada.
 - **Lugares novos podem dar pausas de até alguns segundos** enquanto o preparo em segundo plano não termina, porque um shader pesado pode ser compilado na hora. Para preparar tudo antes de jogar, defina a variável de ambiente `SUSPECT_NATIVE_FULL_PREPARE` como `1`. No nosso PC isso levou uns 21 minutos.
 - **Chuva:** com o clima chuvoso ativo, chove e a rua molha. Mas em dois dias de jogo com o relógio adiantado não choveu sozinho, então ainda não sabemos se a chuva aparece no ciclo normal.
+- **XeSS é novo aqui** e ainda não rodou em nenhuma placa nossa. Se ele não puder rodar, outro upscaler assume e o menu diz o motivo.
 - O modo multijogador do projeto original está aqui, mas não foi testado.
 - O Windows pode avisar que o programa é desconhecido, porque ele não tem assinatura digital. Confira o SHA-256 em `SHA256SUMS.txt`.
 
@@ -112,7 +131,7 @@ Conte a placa, a memória, a versão do driver e o que estava fazendo. O comando
 
 GPL-3.0 ou posterior. O código-fonte desta versão acompanha o lançamento.
 
-Este trabalho existe por causa de: **Suspect Native**, **Darner** (TrustNo1 e colaboradores), **Hustler** (CoinTosser), **larp** (CNF) e **LarpCity**, **vodka** (skuza), **vodka-legacy** (a ideia de refazer o mesh shader), **worldsmith** (worldsmithh) e **TrueKeys** (FiveNine). A lista completa está em `NOTICE.md` e `CREDITS.md`.
+Este trabalho existe por causa de: **Suspect Native**, **Darner** (TrustNo1 e colaboradores), **Hustler** (CoinTosser), **larp** (CNF) e **LarpCity**, **vodka** (skuza), **vodka-legacy** (a ideia de refazer o mesh shader), **worldsmith** (worldsmithh), **TrueKeys** (FiveNine), **Mandy** (otimizações e a ligação com o XeSS), **Tequila** (shaders mais curtos) e **jaxe** (MrEikka, geração de quadros do XeSS). XeSS é da Intel, FSR é da AMD e DLSS é da NVIDIA. A lista completa está em `NOTICE.md` e `CREDITS.md`.
 
 Quer ajudar? Veja [CONTRIBUTING.md](CONTRIBUTING.md) e [COMPILAR.md](COMPILAR.md).
 
@@ -123,6 +142,7 @@ Frankenstein is a beta fan project that runs **your own copy** of the game (vers
 - Put `frankenstein.exe` next to `game_scarlett_master.exe` and double-click it. The first start compiles shaders and takes a while.
 - Only tested on an RTX 3060 12 GB. Support for cards without mesh shaders is experimental and has never run on a real one. **We are looking for testers.**
 - Stutters can still happen, mostly in the first sessions. Places you have not visited yet can pause for a few seconds until background preparation is done; set `SUSPECT_NATIVE_FULL_PREPARE=1` to prepare everything before playing (about 21 minutes here).
+- **New in 0.2.0:** Intel XeSS upscaling and frame generation (F1, then restart and accept the download, or run `frankenstein.exe get-xess`); a fix for downloaded FSR and DLSS files that the engine did not find; optimisations from Mandy and Tequila. This version was released without an in-game test on our side: FPS has not been measured and XeSS has not run on any card here yet. The first start takes longer than usual.
 - Back up your save first. Report problems in Issues with your GPU, RAM and driver version.
 - **Fake ports with malware exist: download only from this page.** Every release is scanned by Microsoft Defender and ClamAV on GitHub's machines ([public results](https://github.com/luiksksk/frankenstein/actions/workflows/antivirus.yml)). Compare the SHA-256 with `SHA256SUMS.txt`.
 - No telemetry. It checks this GitHub page for new versions and asks before updating (`SUSPECT_NATIVE_NO_UPDATE=1` turns that off).

@@ -32,6 +32,8 @@ use suspect_gpu::fetched;
 const FETCH_NVIDIA: &str = include_str!("../scripts/get-nvidia-sdks.ps1");
 /// `scripts\get-amd-fsr.ps1`.
 const FETCH_AMD: &str = include_str!("../scripts/get-amd-fsr.ps1");
+/// `scripts\get-intel-xess.ps1`.
+const FETCH_INTEL: &str = include_str!("../scripts/get-intel-xess.ps1");
 
 /// The marker a "no" leaves in the download folder.
 const DECLINED: &str = "declined";
@@ -46,7 +48,9 @@ enum Pick {
     Off,
     Dlss,
     Fsr,
-    /// DittoSR, MVFG: neither NVIDIA's nor AMD's files.
+    /// Intel's: only ever by its name.
+    Xess,
+    /// DittoSR, MVFG: nobody's files.
     Other,
 }
 
@@ -56,7 +60,8 @@ fn upscaler_pick(value: Option<&str>) -> Pick {
         Some("off" | "0") => Pick::Off,
         Some("dlss" | "1") => Pick::Dlss,
         Some("fsr" | "2") => Pick::Fsr,
-        Some("dittosr" | "3") => Pick::Other,
+        Some("xess" | "3") => Pick::Xess,
+        Some("dittosr") => Pick::Other,
         _ => Pick::Default,
     }
 }
@@ -66,7 +71,8 @@ fn generator_pick(value: Option<&str>) -> Pick {
     match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("dlss" | "1") => Pick::Dlss,
         Some("fsr" | "2") => Pick::Fsr,
-        Some("mvfg" | "3" | "ditto" | "4") => Pick::Other,
+        Some("xess" | "3") => Pick::Xess,
+        Some("mvfg" | "ditto" | "4") => Pick::Other,
         _ => Pick::Default,
     }
 }
@@ -93,6 +99,8 @@ struct Plan {
     fsr: bool,
     /// FSR was picked, not taken by default.
     fsr_picked: bool,
+    /// Intel XeSS (upscaling or frame generation) was picked: nothing takes it by default.
+    xess: bool,
 }
 
 /// [`Plan`] of the options and the card's RTX generation (20, 30, 40, 50; `None`: no RTX
@@ -116,6 +124,7 @@ fn plan(upscaler: Pick, generation: bool, generator: Pick, streamline: bool, rtx
         dlss_picked: rtx_card && (upscaler == Pick::Dlss || generation && generator == Pick::Dlss || streamline),
         fsr: fsr_up || fsr_fg,
         fsr_picked: upscaler == Pick::Fsr || generation && generator == Pick::Fsr,
+        xess: upscaler == Pick::Xess || generation && generator == Pick::Xess,
     }
 }
 
@@ -168,11 +177,12 @@ fn can_ask() -> bool {
     suspect_core::console::can_ask()
 }
 
-/// The two downloads.
+/// The three downloads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Nvidia,
     Amd,
+    Intel,
 }
 
 impl Kind {
@@ -181,6 +191,7 @@ impl Kind {
         match self {
             Kind::Nvidia => fetched::nvidia_home_in(home),
             Kind::Amd => fetched::amd_home_in(home),
+            Kind::Intel => fetched::intel_home_in(home),
         }
     }
 
@@ -188,6 +199,7 @@ impl Kind {
         match self {
             Kind::Nvidia => "get-dlss",
             Kind::Amd => "get-fsr",
+            Kind::Intel => "get-xess",
         }
     }
 }
@@ -220,12 +232,13 @@ fn on_wine() -> bool {
 /// Runs the fetcher of `kind` into `to`; Ok: the folder of the DLLs, every file there.
 fn fetch(kind: Kind, to: &Path) -> Result<PathBuf> {
     if on_wine() {
-        anyhow::bail!("this version does not fetch NVIDIA's or AMD's files under Wine: put them there by hand");
+        anyhow::bail!("this version does not fetch NVIDIA's, AMD's or Intel's files under Wine: put them there by hand");
     }
     std::fs::create_dir_all(to).with_context(|| format!("creating {}", to.display()))?;
     let (name, text) = match kind {
         Kind::Nvidia => ("get-nvidia-sdks.ps1", FETCH_NVIDIA),
         Kind::Amd => ("get-amd-fsr.ps1", FETCH_AMD),
+        Kind::Intel => ("get-intel-xess.ps1", FETCH_INTEL),
     };
     let script = to.join(name);
     std::fs::write(&script, text).with_context(|| format!("writing {}", script.display()))?;
@@ -239,6 +252,7 @@ fn fetch(kind: Kind, to: &Path) -> Result<PathBuf> {
             (bin, done, "NVIDIA's")
         }
         Kind::Amd => (to.to_path_buf(), fetched::fetched_amd(to), "AMD's"),
+        Kind::Intel => (to.to_path_buf(), fetched::fetched_intel(to), "Intel's"),
     };
     anyhow::ensure!(status.success() && done, "{whose} files did not arrive (see above); the game runs without them");
     Ok(bin)
@@ -259,6 +273,7 @@ fn by_hand(kind: Kind, to: &Path) -> String {
     let (files, folder) = match kind {
         Kind::Nvidia => (&fetched::NVIDIA_FILES[..], fetched::nvidia_bin(to)),
         Kind::Amd => (&fetched::AMD_FILES[..], to.to_path_buf()),
+        Kind::Intel => (&fetched::INTEL_FILES[..], to.to_path_buf()),
     };
     tr_format("play.fetch.by_hand", &[&files.join(", "), &folder.display()])
 }
@@ -271,6 +286,7 @@ fn ready_text(kind: Kind, bin: &Path) -> String {
     let key = match kind {
         Kind::Nvidia => "play.dlss.ready",
         Kind::Amd => "play.fsr.ready",
+        Kind::Intel => "play.xess.ready",
     };
     tr_format(key, &[&bin.display()])
 }
@@ -283,6 +299,11 @@ pub(crate) fn get_dlss() -> Result<()> {
 /// `suspect-native get-fsr`.
 pub(crate) fn get_fsr() -> Result<()> {
     get(Kind::Amd)
+}
+
+/// `suspect-native get-xess`.
+pub(crate) fn get_xess() -> Result<()> {
+    get(Kind::Intel)
 }
 
 /// Where the start-up offer asks.
@@ -365,6 +386,7 @@ fn offer(kind: Kind, picked: bool, card: Option<&str>) {
     let missing = match kind {
         Kind::Nvidia => "play.dlss.missing",
         Kind::Amd => "play.fsr.missing",
+        Kind::Intel => "play.xess.missing",
     };
     let ask = ask_in(can_ask(), on_wine());
     let Some(ask) = ask.filter(|_| should_ask(std::fs::read_to_string(&declined).ok().as_deref(), picked)) else {
@@ -382,6 +404,7 @@ fn offer(kind: Kind, picked: bool, card: Option<&str>) {
             lines.push(tr("play.fsr.download_size").to_owned());
             lines
         }
+        Kind::Intel => ["play.xess.offer", "play.xess.licence", "play.xess.download_size"].map(|line| tr(line).to_owned()).to_vec(),
     };
     for line in &lines {
         println!("{line}");
@@ -409,6 +432,7 @@ fn offer(kind: Kind, picked: bool, card: Option<&str>) {
         let skipped = match kind {
             Kind::Nvidia => "play.dlss.skipped",
             Kind::Amd => "play.fsr.skipped",
+            Kind::Intel => "play.xess.skipped",
         };
         println!("{}", tr(skipped));
         return;
@@ -473,6 +497,9 @@ pub(crate) fn at_start(exe: &Path) {
         let card = gpu.as_ref().map(|g| g.name.as_str()).filter(|_| !plan.fsr_picked);
         offer(Kind::Amd, plan.fsr_picked, card);
     }
+    if plan.xess && !fetched::intel_there() {
+        offer(Kind::Intel, true, None);
+    }
 }
 
 #[cfg(test)]
@@ -502,12 +529,12 @@ mod tests {
     fn files_put_by_hand_where_the_text_says_are_found() {
         suspect_core::i18n::initialize(None);
         let to = std::env::temp_dir().join(format!("suspect_by_hand_{}", std::process::id()));
-        for (kind, files, folder) in [(Kind::Nvidia, &fetched::NVIDIA_FILES[..], fetched::nvidia_bin(&to)), (Kind::Amd, &fetched::AMD_FILES[..], to.clone())] {
+        for (kind, files, folder) in [(Kind::Nvidia, &fetched::NVIDIA_FILES[..], fetched::nvidia_bin(&to)), (Kind::Amd, &fetched::AMD_FILES[..], to.clone()), (Kind::Intel, &fetched::INTEL_FILES[..], to.clone())] {
             let text = by_hand(kind, &to);
             assert!(files.iter().all(|f| text.contains(f)) && text.contains(&folder.display().to_string()), "{text}");
             std::fs::create_dir_all(&folder).unwrap();
             files.iter().for_each(|f| std::fs::write(folder.join(f), b"").unwrap());
-            assert!(match kind { Kind::Nvidia => fetched::fetched_nvidia(&folder), Kind::Amd => fetched::fetched_amd(&folder) });
+            assert!(match kind { Kind::Nvidia => fetched::fetched_nvidia(&folder), Kind::Amd => fetched::fetched_amd(&folder), Kind::Intel => fetched::fetched_intel(&folder) });
         }
         let _ = std::fs::remove_dir_all(&to);
     }
@@ -530,6 +557,7 @@ mod tests {
         assert_eq!(upscaler_pick(Some("DLSS")), Pick::Dlss);
         assert_eq!(upscaler_pick(Some("2")), Pick::Fsr);
         assert_eq!(upscaler_pick(Some("dittosr")), Pick::Other);
+        assert_eq!((upscaler_pick(Some("XeSS")), upscaler_pick(Some("3")), generator_pick(Some("xess"))), (Pick::Xess, Pick::Xess, Pick::Xess));
         assert_eq!(generator_pick(Some("1")), Pick::Dlss);
         assert_eq!(generator_pick(Some("fsr")), Pick::Fsr);
         assert_eq!(generator_pick(Some("mvfg")), Pick::Other);
@@ -571,6 +599,11 @@ mod tests {
         // Off, DittoSR and MVFG want neither.
         assert_eq!(plan(Pick::Off, false, Pick::Default, false, None), Plan::default());
         assert_eq!(plan(Pick::Other, true, Pick::Other, false, Some(50)), Plan::default());
+        // XeSS wants Intel's, and only by its name; as the generator only while pictures are generated.
+        for rtx in [None, Some(30), Some(50)] {
+            assert!(plan(Pick::Xess, false, Pick::Default, false, rtx).xess && !plan(Pick::Default, true, Pick::Default, false, rtx).xess);
+            assert!(plan(Pick::Fsr, true, Pick::Xess, false, rtx).xess && !plan(Pick::Fsr, false, Pick::Xess, false, rtx).xess);
+        }
     }
 
     #[test]
@@ -636,6 +669,7 @@ mod tests {
         assert_eq!(Kind::Amd.folder(home), home.join("amd-fidelityfx"));
         assert_eq!(Kind::Nvidia.command(), "get-dlss");
         assert_eq!(Kind::Amd.command(), "get-fsr");
+        assert_eq!((Kind::Intel.folder(home), Kind::Intel.command()), (home.join("intel-xess"), "get-xess"));
     }
 
     #[test]
@@ -651,7 +685,11 @@ mod tests {
         for f in fetched::AMD_FILES {
             assert!(FETCH_AMD.contains(&format!("'{f}'")), "{f} is fetched");
         }
-        for script in [FETCH_NVIDIA, FETCH_AMD] {
+        assert!(FETCH_INTEL.contains("https://github.com/intel/xess/releases/download/"));
+        for f in fetched::INTEL_FILES {
+            assert!(FETCH_INTEL.contains(&format!("'{f}'")), "{f} is fetched");
+        }
+        for script in [FETCH_NVIDIA, FETCH_AMD, FETCH_INTEL] {
             assert!(script.contains("[string]$To"));
         }
     }

@@ -122,6 +122,12 @@ pub(super) fn has_mesh_shaders(device: &ID3D12Device) -> bool {
     unsafe { asked::<D3D12_FEATURE_DATA_D3D12_OPTIONS7>(device, D3D12_FEATURE_D3D12_OPTIONS7) }.MeshShaderTier.0 >= D3D12_MESH_SHADER_TIER_1.0
 }
 
+/// Whether the device is there, in words for the log: who failed first is told by it, for behind a card that is gone every call fails.
+pub(super) fn standing(device: &ID3D12Device) -> String {
+    // SAFETY: a plain query.
+    unsafe { device.GetDeviceRemovedReason() }.map_or_else(|why| format!("gone ({:#010x})", why.code().0), |()| "there".to_owned())
+}
+
 /// How much of ray tracing a device has (`D3D12_RAYTRACING_TIER_…`): from 1.1 on ordinary programs trace, from 1.0 on it builds structures.
 pub(super) fn rays_of(device: &ID3D12Device) -> i32 {
     // SAFETY: a plain query with the structure it is for.
@@ -414,6 +420,9 @@ pub(super) fn make() -> Result<(), String> {
         let version: Vec<_> = (0..4).rev().map(|i| (driver >> (16 * i) & 0xffff).to_string()).collect();
         tracing::info!("PC renderer: the card: {name}, {} MiB, driver {}; {can:x?}", said.DedicatedVideoMemory >> 20, version.join("."));
         renewed::drawn_with(said.VendorId, crate::panels::on_wine());
+        super::packed::drawn_with(said.VendorId, crate::panels::on_wine());
+        super::woven::drawn_with(said.VendorId, crate::panels::on_wine());
+        super::shorter::drawn_with(said.VendorId);
         if let Some(kind) = *RADEON.get_or_init(|| Radeon::of(said.VendorId, said.DeviceId)) {
             tracing::info!("PC renderer: one of AMD's cards ({kind:?}, {:#06x}): made for with the care its driver wants", said.DeviceId);
         }

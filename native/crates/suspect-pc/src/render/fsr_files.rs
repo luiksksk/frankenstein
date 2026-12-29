@@ -22,9 +22,10 @@ fn of(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-/// The Darner folder: `suspect-native.exe` sets `SUSPECT_NATIVE_HOME` where the player has moved it.
-pub(super) fn home() -> Option<PathBuf> {
-    of("SUSPECT_NATIVE_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("suspect-native")))
+/// The Darner folder: `suspect-native.exe` sets `SUSPECT_NATIVE_HOME` where the player has moved it, and `SUSPECT_NATIVE_FETCHED` to the one it puts
+/// fetched files in, whatever the name of that is.
+pub(crate) fn home() -> Option<PathBuf> {
+    of("SUSPECT_NATIVE_HOME").or_else(|| of("SUSPECT_NATIVE_FETCHED")).or_else(|| Some(of("LOCALAPPDATA")?.join("suspect-native")))
 }
 
 pub(super) fn places(home: Option<&Path>) -> Vec<Place> {

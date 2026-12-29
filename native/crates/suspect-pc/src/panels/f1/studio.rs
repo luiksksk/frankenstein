@@ -789,7 +789,7 @@ const TITLES: [&str; 5] = [
     "About",
 ];
 /// The About page's credits: whose work this is, and that it is a changed version.
-const ABOUT_CREDITS: &str = "FRANKENSTEIN is free software under the GNU GPL version 3, with no warranty. It is a modified version of Suspect Native 3.0.1, changed on 2026-12-28 and 2026-12-29; the Suspect project does not endorse it. Credits: Suspect; Hustler by CoinTosser; worldsmith by worldsmithh (the trainer); Darner v2026.12.25.01 by TrustNo1 and its contributors; vodka-legacy (the mesh programs as compute programs); and everyone in NOTICE.md and CREDITS.md, which come with every release.";
+const ABOUT_CREDITS: &str = "FRANKENSTEIN is free software under the GNU GPL version 3, with no warranty. It is a modified version of Suspect Native 3.0.1, changed on 2026-12-28 and 2026-12-29; the Suspect project does not endorse it. Credits: Suspect; Hustler by CoinTosser; worldsmith by worldsmithh (the trainer); Darner v2026.12.25.01 by TrustNo1 and its contributors; vodka-legacy (the mesh programs as compute programs); Mandy 2.2.4 (optimisations and Intel XeSS); Tequila 0.8.0 (shorter programs); jaxe by MrEikka (XeSS frame generation); and everyone in NOTICE.md and CREDITS.md, which come with every release.";
 fn open(s: &mut State, page: PageId) {
     if !active(s) {
         let list = tabs(s);

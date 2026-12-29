@@ -163,7 +163,7 @@ fn with(ctx: usize, compute: bool, what: &'static str, f: impl FnOnce(&mut Recor
         s.r.why(&format!("{what} inside another command of its context"));
         return;
     }
-    let done = catch_unwind(AssertUnwindSafe(|| {
+    let done = crate::engine::phases::ours(|| catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: this thread has the context, and nothing else has the cell as long as it is marked busy.
         let cell = unsafe { &mut *c.recorder.get() };
         if cell.is_none() {
@@ -175,7 +175,7 @@ fn with(ctx: usize, compute: bool, what: &'static str, f: impl FnOnce(&mut Recor
         if let Some(r) = cell {
             f(r);
         }
-    }));
+    })));
     c.busy.set(false);
     if done.is_err() {
         s.panicked(what);
@@ -1045,6 +1045,12 @@ impl State {
             tracing::info!("PC renderer: {}", self.left.line());
             tracing::info!("PC renderer: {}", self.stock.line());
             tracing::info!("PC renderer: {}", self.turns.line());
+        }
+        if let Some(line) = super::noted::line() {
+            tracing::info!("PC renderer: {line}");
+        }
+        for line in crate::engine::waits::lines() {
+            tracing::info!("{line}");
         }
         for line in [crate::system::line(), crate::system::others(), crate::engine::order::line(), super::reflex::line(), super::lead::line(), super::tick::line(), super::warp::line(), super::streamline::line()].into_iter().flatten().chain(crate::engine::jobs::lines()) {
             tracing::info!("{line}");

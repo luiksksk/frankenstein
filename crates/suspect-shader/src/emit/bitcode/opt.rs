@@ -149,6 +149,8 @@ pub const DEFAULT: u32 = ALL & !MORE & !LICM & !GUARDS;
 mod guards;
 mod lean;
 mod more;
+#[cfg(test)]
+pub(crate) use more::tests::run_as;
 
 /// `SUSPECT_NATIVE_LICM_CBUF`: which loop-invariant reads leave loops from blocks that run
 /// conditionally ([`Module::can_hoist`]): 1 (the default) constant buffer rows at constant
@@ -1161,6 +1163,10 @@ impl Module {
                 None
             }
             Op::Select(c, mut t, mut f) => {
+                let unknown = |v: V| matches!(v, V::Const(i) if self.consts[i as usize].1 == Const::Undef);
+                if self.woven && (unknown(f) || unknown(t)) {
+                    return Some(if unknown(f) { t } else { f });
+                }
                 if let Some((_, c)) = self.int_k(c) {
                     return Some(if c != 0 { t } else { f });
                 }

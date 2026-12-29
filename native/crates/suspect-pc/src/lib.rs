@@ -25,6 +25,7 @@ mod bench_remote;
 pub mod d3d;
 pub mod engine;
 mod impulse;
+mod intel;
 pub mod mods;
 pub mod online;
 pub mod panels;

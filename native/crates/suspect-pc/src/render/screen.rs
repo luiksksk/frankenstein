@@ -28,6 +28,7 @@ use super::submit::lock;
 use super::textures::{Tex, Textures};
 use super::{frames, generate, hdr, pictures, reflex, refresh, streamline, warp};
 use crate::d3d::err;
+use crate::intel::xefg;
 use crate::panels::Pane;
 use crate::system::{self, window};
 use crate::title::get;
@@ -281,11 +282,12 @@ impl State {
                 return Err(why);
             }
         }
-        // (Streamline makes them at the present, or we do, never both.)
+        // (Streamline makes them at the present, or Intel's buffers do, or we do, never two of them.)
         let through = self.chain.as_ref().is_some_and(|c| c.through);
         let panes = (self.over)(size);
         let engines = Engines { picture: &picture, bright: planes[under].colours == BRIGHT, over: over.as_ref(), size: picture_is, canvas, format, panes: &panes };
-        if !through && self.generates(&engines, self.shots.wants(frame))? {
+        let intels = self.chain.as_ref().is_some_and(|c| c.intels);
+        if !through && !intels && self.generates(&engines, self.shots.wants(frame))? {
             self.shown += 1;
             self.covered += u64::from(over.is_some());
             frames::shown();
@@ -294,10 +296,14 @@ impl State {
         self.catch_up()?;
         let gathers = through && self.gathers();
         let inputs = if gathers { generate::take() } else { None };
-        // (Apart from it, if there is something apart.)
-        let apart = inputs.is_some() && (over.is_some() || !panes.is_empty());
+        if intels {
+            generate::sweep();
+        }
+        let by_intel = intels && generate::asked() > 0;
+        // (Apart from it, if there is something apart. Intel's take a picture without the interface in any case.)
+        let apart = by_intel || inputs.is_some() && (over.is_some() || !panes.is_empty());
         // (A frame is not to be lost for it.)
-        let plain = apart.then(|| self.plain(size, shown).map_err(streamline::retire).ok()).flatten();
+        let plain = apart.then(|| self.plain(size, shown).map_err(|why| if by_intel { note(&mut self.whys, why) } else { streamline::retire(why) }).ok()).flatten();
         let chain = self.chain.as_ref().ok_or("there is no window")?;
         // (By the window's own queue, if there is one: behind what the engine drew until now, and before what it draws next, maybe into the same pictures.)
         if let Some(front) = &self.front {
@@ -336,6 +342,10 @@ impl State {
                 })
             } else if self.generated.on() {
                 None
+            } else if by_intel {
+                // (What was gathered of a frame is had once, and it is theirs.)
+                self.warp.aside();
+                None
             } else {
                 self.warp.shows(&self.device, &list, warp::Picture { texture, size: picture_is, format: format_of_it }, &mut flight.keeps)
             };
@@ -361,6 +371,11 @@ impl State {
                 if let Err(why) = laid {
                     note(&mut self.whys, format!("a panel: {why}"));
                 }
+            }
+            if intels {
+                // (What it names stays until the card is through with it.)
+                let without = plain.as_ref().map(|(texture, _)| xefg::Hudless { texture, state: D3D12_RESOURCE_STATE_COMMON, copied: false, ours: true });
+                flight.keeps.extend(xefg::tag(&list, without, size));
             }
             let mut now = Use::Target;
             let read = if self.shots.wants(frame) {
@@ -392,14 +407,20 @@ impl State {
             streamline::before_present(&streamline::Shows { frame: marked, size, inputs: inputs.as_ref(), plain, field: field.as_ref(), canvas });
         }
         // (Who sees to the times of generated pictures wants no wait here.)
-        let done = chain.present(if through { streamline::on() } else { self.generated.on() });
+        if intels {
+            xefg::before_present();
+        }
+        let done = chain.present(if through { streamline::on() } else { intels || self.generated.on() });
+        if intels {
+            xefg::after_present();
+        }
         reflex::present_end(marked);
         if through && let Err(why) = &done {
             streamline::retire(why.clone());
         }
         super::lead::whole(marked);
         done?;
-        let between = if through { streamline::after_present() } else { 0 };
+        let between = if through { streamline::after_present() } else if intels { generate::to_a_frame() } else { 0 };
         (0..between).for_each(|_| frames::given(true));
         frames::given(false);
         self.shown += 1;
@@ -824,6 +845,8 @@ struct Chain {
     buffers: u32,
     /// They are Streamline's, which generates at their present ([`streamline`]).
     through: bool,
+    /// They are Intel's, which do so too ([`xefg`]).
+    intels: bool,
     /// They lie on the window and are not its own: it still has others that somebody holds.
     _lies: Option<over::Over>,
     /// Presents so far; what the last answered; how Windows brought them to the screen.
@@ -844,6 +867,9 @@ impl Chain {
             }
             Some(Err(why)) => streamline::retire(why),
             None => {}
+        }
+        if let Some(chain) = Chain::of_intels(device, &factory, queue, window, size, format) {
+            return Ok(chain);
         }
         let own = factory.cast().map_err(err("a window's buffers"))?;
         let plain = Chain::made(device, &factory, (&own, queue, BUFFERS), window, size, format);
@@ -867,6 +893,23 @@ impl Chain {
         }
     }
 
+    /// Intel's, if the player chose its frame generation before the start and it is to be had: else none, and why is said once.
+    fn of_intels(device: &ID3D12Device, factory: &IDXGIFactory5, queue: &ID3D12CommandQueue, window: usize, size: [u32; 2], format: DXGI_FORMAT) -> Option<Chain> {
+        if !xefg::on() {
+            return None;
+        }
+        let tears = may_tear(factory);
+        let desc = described(size, format, BUFFERS, tears);
+        let swap = xefg::swap_chain(factory, device, queue, HWND(window as *mut _), &desc, xefg::host_vendor())?;
+        match swap.cast().map_err(err("a window's buffers")).and_then(|swap| Chain::with(device, factory, swap, window, (size, format, BUFFERS, tears), None)) {
+            Ok(chain) => Some(Chain { intels: true, ..chain }),
+            Err(why) => {
+                tracing::warn!("PC renderer: Intel's buffers for the window: {why}");
+                None
+            }
+        }
+    }
+
     /// Buffers that Windows' desktop lays on a window which has others.
     fn lies_on(device: &ID3D12Device, factory: &IDXGIFactory5, (front, queue): (&IDXGIFactory2, &ID3D12CommandQueue), window: usize, size: [u32; 2], format: DXGI_FORMAT) -> Result<Chain, String> {
         let desc = described(size, format, BUFFERS, false);
@@ -879,14 +922,10 @@ impl Chain {
     /// `by`: whose factory and queue make them, and how many.
     fn made(device: &ID3D12Device, factory: &IDXGIFactory5, by: (&IDXGIFactory2, &ID3D12CommandQueue, u32), window: usize, size: [u32; 2], format: DXGI_FORMAT) -> Result<Chain, String> {
         let (front, queue, buffers) = by;
-        // SAFETY: plain creations for a window of this process.
-        let (tears, swap) = unsafe {
-            let mut can = BOOL(0);
-            let asked = factory.CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, (&raw mut can).cast(), size_of::<BOOL>() as u32);
-            let tears = asked.is_ok() && can.as_bool() && !on("SUSPECT_NATIVE_NO_TEARING");
-            let desc = described(size, format, buffers, tears);
-            (tears, front.CreateSwapChainForHwnd(queue, HWND(window as *mut _), &desc, None, None).map_err(err("a window's buffers"))?)
-        };
+        let tears = may_tear(factory);
+        let desc = described(size, format, buffers, tears);
+        // SAFETY: a plain creation for a window of this process.
+        let swap = unsafe { front.CreateSwapChainForHwnd(queue, HWND(window as *mut _), &desc, None, None) }.map_err(err("a window's buffers"))?;
         Chain::with(device, factory, swap, window, (size, format, buffers, tears), None)
     }
 
@@ -901,7 +940,7 @@ impl Chain {
             let desc = D3D12_DESCRIPTOR_HEAP_DESC { Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV, NumDescriptors: buffers, ..Default::default() };
             let views = device.CreateDescriptorHeap(&desc).map_err(err("views of a window's buffers"))?;
             let swap = swap.cast::<IDXGISwapChain3>().map_err(err("a window's buffers"))?;
-            Chain { swap, window, size, format, tears, views, targets: Vec::new(), white: 0.0, buffers, through: false, _lies: lies, presents: Cell::new(0), answered: Cell::new(0), brought: Cell::new(-1) }
+            Chain { swap, window, size, format, tears, views, targets: Vec::new(), white: 0.0, buffers, through: false, intels: false, _lies: lies, presents: Cell::new(0), answered: Cell::new(0), brought: Cell::new(-1) }
         };
         chain.take(device)?;
         tracing::info!(
@@ -974,7 +1013,7 @@ impl Chain {
         const ASKS: u64 = 64;
         let n = self.presents.get() + 1;
         self.presents.set(n);
-        if self.through || !n.is_multiple_of(ASKS) {
+        if self.through || self.intels || !n.is_multiple_of(ASKS) {
             return;
         }
         let mut now = DXGI_FRAME_STATISTICS_MEDIA::default();
@@ -997,6 +1036,14 @@ impl Chain {
 
 pub(super) fn on(name: &str) -> bool {
     std::env::var(name).is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"))
+}
+
+/// Whether a present may go past the screen's refresh.
+fn may_tear(factory: &IDXGIFactory5) -> bool {
+    let mut can = BOOL(0);
+    // SAFETY: a plain question, with a place for the answer.
+    let asked = unsafe { factory.CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, (&raw mut can).cast(), size_of::<BOOL>() as u32) };
+    asked.is_ok() && can.as_bool() && !on("SUSPECT_NATIVE_NO_TEARING")
 }
 
 fn described(size: [u32; 2], format: DXGI_FORMAT, buffers: u32, tears: bool) -> DXGI_SWAP_CHAIN_DESC1 {

@@ -398,6 +398,7 @@ dependencies = [
  "suspect-sound",
  "tracing",
  "windows",
+ "windows-core",
  "windows-sys",
  "zlib-rs",
 ]

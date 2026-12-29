@@ -242,6 +242,7 @@ fn ours_status(target: Target) -> String {
     match target {
         Target::UnderScreen => crate::render::frames::screen_status(),
         Target::FrameGeneration | Target::FrameGenerator => crate::panels::words::say(&crate::render::generate::status()).into_owned(),
+        Target::Upscaler => crate::render::xess::status_asked().unwrap_or_default(),
         _ => String::new(),
     }
 }

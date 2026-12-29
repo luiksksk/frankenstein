@@ -17,6 +17,7 @@ use super::generate::{self, Generator};
 
 #[path = "fsr_files.rs"]
 mod files;
+pub(crate) use files::home;
 #[path = "fsr_generated.rs"]
 pub(super) mod generated;
 
@@ -482,4 +483,4 @@ fn describe(texture: &ID3D12Resource, state: u32) -> Named {
 
 #[cfg(test)]
 #[path = "fsr_tests.rs"]
-mod tests;
+pub(super) mod tests;

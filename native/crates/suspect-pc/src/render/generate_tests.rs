@@ -91,7 +91,7 @@ fn what_is_asked_for_is_what_the_card_offers_at_the_most() {
     assert_eq!(allowed(1, Generator::Dlss, 1, &neither), none("DLSS: an old card"));
     assert_eq!(allowed(1, Generator::Fsr, 2, &neither), none("FSR: no library"));
     assert_eq!(allowed(1, Generator::Dlss, 0, &neither), none("DLSS: an old card; FSR: no library"));
-    assert!(allowed(1, Generator::Later("XeSS"), 3, &[Ok(3), Ok(1)]).is_err());
+    assert!(allowed(1, Generator::Xess, 3, &[Ok(3), Ok(1)]).is_err());
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn whoever_can_does_it_unless_one_is_named() {
     use Generator::{Dlss, Fsr};
     assert_eq!(who(0), [Dlss, Dlss, Fsr, Dlss]);
     assert_eq!((who(1), who(2)), ([Dlss; 4], [Fsr; 4]));
-    assert_eq!(who(3), [Generator::Later("XeSS"); 4]);
+    assert_eq!(who(3), [Generator::Xess; 4]);
 }
 
 #[test]

@@ -20,6 +20,7 @@ use super::rr;
 use super::sharpen;
 use super::stretch;
 use super::upscaler::{self, Who};
+use super::xess;
 
 pub(super) type Params = c_void;
 type Init = unsafe extern "C" fn(*const u8, i32, *const u8, *const u16, *mut c_void, u32, *const Info) -> u32;
@@ -265,6 +266,9 @@ struct Asked {
     before: Option<rr::View>,
     /// AMD's, if that is who does it ([`super::fsr`]).
     fsr: Option<fsr::Context>,
+    /// Intel does it ([`super::xess`]), with this once there was a picture.
+    by_xess: bool,
+    xess: Option<xess::Upscaler>,
     refused: Option<([u32; 2], [u32; 2], u32)>,
     /// Which made the picture before this one (that with the rays: `true`); none: there is nothing before the next.
     last: Option<bool>,
@@ -330,7 +334,9 @@ extern "system" fn create(context: *mut usize, desc: *const u8, _memory: usize) 
         }
         let mut asked = Asked { flags: field(desc, 0x10), most: [field(desc, 0x14), field(desc, 0x18)], ..Asked::default() };
         // (The engine begins anew with every reset, which is when another upscaler counts.)
-        if upscaler::who() == Who::Fsr {
+        let who = upscaler::who();
+        asked.by_xess = who == Who::Xess;
+        if who == Who::Fsr {
             held(&LEFT_FSR).retain(|(since, _)| since.elapsed() < GONE);
             let device = super::card::get().map(|card| card.device.clone());
             match device.ok_or("there is no card".to_owned()).and_then(|device| fsr::Context::new(&device, desc)) {
@@ -356,6 +362,7 @@ extern "system" fn destroy(context: *mut usize, _memory: usize) -> u32 {
         Some(asked) => {
             leave(asked.feature);
             leave(asked.rays);
+            xess::leave(asked.xess);
             held(&LEFT_FSR).extend(asked.fsr.map(|context| (Instant::now(), context)));
         }
         None => return WRONG,
@@ -560,6 +567,8 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
     let reset = unsafe { field::<u8>(desc, 0x198) } != 0;
     let mut all = held(&CONTEXTS);
     let asked = all.as_mut().and_then(|all| all.get_mut(&name)).ok_or("the engine did not begin with it")?;
+    // (No longer once Intel's library failed: then it is as if DLSS had been asked for.)
+    asked.by_xess &= xess::there();
     // (Nought where the engine has no such mask. Ray Reconstruction takes the first, for raw reflections.)
     let masks = if asked.fsr.is_some() || (rr::on() && rr::raw()) { [0xD8, 0x108].map(|offset| renderer.textures.get(at(offset))) } else { [None, None] };
     let auto_exposure = asked.flags & AUTO_EXPOSURE != 0 || exposure.is_none();
@@ -577,7 +586,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
     }
     let jitter = [number(0x168), number(0x16C)];
     let (hdr, vectors_at_output) = (asked.flags & HDR != 0, asked.flags & VECTORS_AT_OUTPUT != 0);
-    let found = if rr::on() && asked.fsr.is_none() {
+    let found = if rr::on() && asked.fsr.is_none() && !asked.by_xess {
         rr::find(&renderer, &rr::Wanted { render, jitter, depth: &depth, vectors: &vectors, hdr, vectors_at_output })
     } else {
         None
@@ -614,6 +623,46 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                 inputs = super::generate::copied(list, &depth, &vectors, said);
             }
             neural = super::neural::copied(list, &depth, &vectors, said, inputs.as_ref().map(|i| &i.copies));
+            return;
+        }
+        if asked.by_xess {
+            // (As DLSS's below: to be sharpened, the picture goes into a texture of ours first.)
+            let between = sharpen::between(&renderer.device, &out, output);
+            if let Some(between) = &between {
+                turn(list, between, Is::Home, Is::Written);
+            }
+            let read = [&color, &vectors, &depth];
+            read.iter().for_each(|t| turn(list, &t.resource, Is::Home, Is::Read));
+            let or_one = |v: f32| if v.is_finite() && v > 0.0 { v } else { 1.0 };
+            let scale = |v: f32| if v == 0.0 { 1.0 } else { v };
+            let given = xess::Given {
+                jitter,
+                vectors_scale: said.vectors_scale.map(scale),
+                render,
+                upscale: output,
+                pre_exposure: or_one(number(0x194)),
+                reset,
+            };
+            let textures = [&color.resource, &vectors.resource, &depth.resource, between.as_ref().unwrap_or(&out.resource)];
+            done = xess::record(list, &mut asked.xess, asked.flags, textures, &given);
+            read.iter().for_each(|t| turn(list, &t.resource, Is::Read, Is::Home));
+            match &between {
+                Some(between) if done.is_ok() => sharpen::record(&renderer.device, list, between, &out, output, hdr),
+                Some(between) => turn(list, between, Is::Written, Is::Home),
+                None => {}
+            }
+            turn(list, &out.resource, Is::Written, Is::Home);
+            match &done {
+                Ok(()) => {
+                    inputs = super::generate::copied(list, &depth, &vectors, said);
+                    neural = super::neural::copied(list, &depth, &vectors, said, inputs.as_ref().map(|i| &i.copies));
+                }
+                Err(why) => {
+                    // (The next picture is another's.)
+                    xess::give_up(why);
+                    xess::leave(asked.xess.take());
+                }
+            }
             return;
         }
         let Some(ngx) = NGX.get() else {

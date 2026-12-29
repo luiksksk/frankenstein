@@ -148,7 +148,10 @@ fn waited(mode: u8, generates: bool) -> u8 {
 }
 
 fn api() -> Option<Way> {
-    let wanted = waited(meant(WANTED.load(Relaxed), streamline::needs_reflex()), GENERATES.load(Relaxed));
+    // (Intel's buffers bring a latency mode of their own, and two that make threads sleep are at each other's throats. `SUSPECT_NATIVE_REFLEX_WITH_XEFG=1`: both.)
+    static BOTH: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("SUSPECT_NATIVE_REFLEX_WITH_XEFG").is_ok_and(|v| v.trim() == "1"));
+    let asked = if crate::intel::xefg::presents() && !*BOTH { OFF } else { WANTED.load(Relaxed) };
+    let wanted = waited(meant(asked, streamline::needs_reflex()), GENERATES.load(Relaxed));
     if GIVEN.load(Acquire) != wanted {
         give(wanted);
     }

@@ -18,7 +18,7 @@ const FETCHED: [&str; 8] =
 pub(super) fn folders() -> Vec<PathBuf> {
     let of = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let program = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
-    let home = of("SUSPECT_NATIVE_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("suspect-native")));
+    let home = super::home();
     let programs: Vec<_> = program.into_iter().chain(crate::mods::suspects_folder()).collect();
     in_order(there(of("SUSPECT_NATIVE_DLSS_PATH"), &programs, home), signed)
 }
@@ -53,7 +53,7 @@ fn in_order(all: Vec<PathBuf>, signed: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
 }
 
 /// Whether Windows finds the file signed by somebody it trusts, and unchanged since.
-pub(super) fn signed(file: &Path) -> bool {
+pub(crate) fn signed(file: &Path) -> bool {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Security::WinTrust::*;
     let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();

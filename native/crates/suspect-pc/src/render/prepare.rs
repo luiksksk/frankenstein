@@ -408,7 +408,7 @@ pub(super) fn before_play(device: &ID3D12Device, places: &Places) {
 /// the game: [`Programs::keep`](super::programs::Programs::keep).)
 fn depends(places: &Places) -> Vec<PathBuf> {
     let own = own_list(places);
-    std::iter::once(places.programs.clone()).chain(known(places).into_iter().filter(|list| *list != own)).collect()
+    std::iter::once(places.programs.clone()).chain(places.packed()).chain(known(places).into_iter().filter(|list| *list != own)).collect()
 }
 
 /// This PC's own list ([`super::met`]).
@@ -593,7 +593,7 @@ pub fn compile_everything(places: &Places, threads: usize) -> Result<(), String>
     let (compiled, _, drawn) = kept(device, graphics, folder(places).as_deref());
     let compiled = compiled.ok_or("PC renderer: pipelines cannot be kept")?;
     let finished = finished(device, folder(places).as_deref());
-    let pack = Pack::open(&places.programs)?.with_others(std::env::var_os("SUSPECT_NATIVE_PC_RENDER_SWAP").map(Into::into));
+    let pack = Pack::open(&places.programs)?.with_others(std::env::var_os("SUSPECT_NATIVE_PC_RENDER_SWAP").map(Into::into)).with_packed(places.packed().as_deref()).with_woven(places.woven().as_deref());
     pack.read_ahead();
     let pack = Arc::new(pack);
     let broken = known_broken(device, folder(places).as_deref());

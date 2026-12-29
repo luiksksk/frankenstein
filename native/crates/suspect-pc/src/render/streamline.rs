@@ -474,7 +474,8 @@ pub(super) fn before_device(card: &DXGI_ADAPTER_DESC1, name: &str) {
         wine: crate::panels::on_wine(),
         generates: generate::asked_of_streamline() > 0,
         upscaled: super::upscaler::may_be_ours() && !crate::settings::upscaler_kept(),
-        warp: super::warp::meant(),
+        // (Intel's frame generation wants the window's buffers for itself.)
+        warp: super::warp::meant() && !generate::asks_intel(),
         unfinished: held(&TRIES).as_ref().is_some_and(|t| t.1.too_many()),
     };
     if let Some(why) = stays_out(&start) {

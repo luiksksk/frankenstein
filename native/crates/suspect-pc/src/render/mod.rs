@@ -46,6 +46,7 @@ mod device;
 pub mod formats;
 pub mod joined;
 pub mod pack;
+pub mod packed;
 pub mod pipelines;
 pub mod plan;
 pub(crate) mod pool;
@@ -85,6 +86,8 @@ pub(crate) mod limit;
 pub(crate) mod mapper;
 mod meanwhile;
 mod met;
+pub(crate) mod noted;
+mod tape;
 mod objects;
 mod on256;
 pub(crate) mod idle;
@@ -109,6 +112,7 @@ mod rectangles;
 pub(crate) mod reflex;
 pub(crate) mod records;
 pub(crate) mod renewed;
+mod shorter;
 pub(crate) mod resources;
 mod sampler_places;
 pub(crate) mod samplers;
@@ -128,16 +132,29 @@ mod tokens;
 mod trial;
 mod usual;
 mod tick;
+pub(crate) use tick::has_room;
+pub(crate) use nvidia_files::signed as is_signed;
+pub(crate) use fsr::home;
+
+/// The number of the card's maker.
+pub(crate) fn card_maker() -> Option<u32> {
+    figures::card_ids().map(|(maker, ..)| maker)
+}
+
 mod turns;
 pub(crate) mod views;
 pub(crate) mod warp;
 mod work;
+pub mod woven;
+pub(crate) mod xess;
 #[cfg(test)]
 pub(crate) mod testgpu;
 #[cfg(test)]
 mod barriers_cost;
 #[cfg(test)]
 mod indirect_cost;
+#[cfg(test)]
+mod mesh_forms;
 
 pub(crate) use files::Landing;
 pub use prepare::{compile_everything, only_compiles};

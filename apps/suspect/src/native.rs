@@ -5,6 +5,7 @@
 //!
 //! - `suspect_native.dll`, `suspect-native-maker.exe` and Microsoft's `D3D12\D3D12Core.dll` are carried and written there ([`parts`]);
 //! - `render.pack` is made there once from the game's files ([`making`]);
+//! - `render.woven.pack` and `render.packed.pack` are made there on NVIDIA's cards: quicker forms of some of its programs ([`making::steps`]);
 //! - `render.raw.pack` is made there for players who want raw reflections (`rr_raw`), beside the other, which stays as it is ([`raw`]);
 //! - `render.pipelines`, the list of the engine's pipelines, is no part of the game's files: only the game having run says it. `suspect-native.exe` carries one,
 //!   and it is joined with what the engine created here ([`making::list`]), so a first start has everything made before play ([`prepare`]). A build
@@ -192,6 +193,10 @@ fn native(game: &Path, console: Option<crate::Console>, beside: &Path, folder: &
         if let Some(console) = console {
             run.env("SUSPECT_NATIVE_CONSOLE", console.name());
         }
+        // (Where `sdk_offer` puts what it fetches. The game's program looks there, and would not know the folder's name by itself.)
+        if let Some(home) = suspect_core::folders::home() {
+            run.env("SUSPECT_NATIVE_FETCHED", home);
+        }
         Ok(())
     };
     // What is not compiled before play: whether it is made behind the game.
@@ -236,7 +241,7 @@ fn native(game: &Path, console: Option<crate::Console>, beside: &Path, folder: &
                 Outcome::Quit => return Ok(()),
             }
         }
-        if !again || making::missing(folder, &made_for, &making::STEPS).is_empty() {
+        if !again || making::missing(folder, &made_for, &making::steps(&made_for)).is_empty() {
             break;
         }
         println!("native         the file of the game's programs came to harm on the disk since it was made");
@@ -349,11 +354,11 @@ fn list(folder: &Path, game: &Path, from: &[PathBuf]) {
 /// Has the files made that are missing or of another version, in a process of its own, with the window. Whether they are there now: the player may have
 /// ended it, and the next start goes on there.
 fn make(game: &Path, folder: &Path, build: &str, job: &prepare::Job) -> Result<bool> {
-    let missing = making::missing(folder, build, &making::STEPS);
+    let steps = making::steps(build);
+    let missing = making::to_make(folder, build, making::missing(folder, build, &steps))?;
     if missing.is_empty() {
         return Ok(true);
     }
-    making::can(folder, build, &missing)?;
     println!("native         made from the game's files now: {}", missing.iter().map(|step| step.file).collect::<Vec<_>>().join(", "));
     let mut other = Command::new(std::env::current_exe()?);
     other.arg("native-make").args([game, folder]).arg(build);
@@ -410,7 +415,10 @@ pub(crate) fn helper() -> Option<i32> {
             println!("{}", card::look());
             Ok(0)
         }
-        ("native-make", [game, folder, build]) => making::all(game, folder, &build.to_string_lossy(), &making::STEPS).map(|()| 0),
+        ("native-make", [game, folder, build]) => {
+            let build = build.to_string_lossy();
+            making::all(game, folder, &build, &making::steps(&build)).map(|()| 0)
+        },
         ("native-raw", [game, folder, build]) => making::raw(game, folder, &build.to_string_lossy()).map(|()| 0),
         ("native-prepare", job) => prepare::Job::read(job).and_then(|job| job.before_play()),
         ("native-later", job) => prepare::Job::read(job).and_then(|job| job.behind_the_game()),

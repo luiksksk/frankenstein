@@ -19,6 +19,7 @@ pub(crate) enum Who {
     Own,
     Dlss,
     Fsr,
+    Xess,
 }
 
 impl Who {
@@ -28,6 +29,7 @@ impl Who {
             Who::Own => true,
             Who::Dlss => super::dlss::there(),
             Who::Fsr => super::fsr::there(),
+            Who::Xess => super::xess::there(),
         }
     }
 
@@ -36,16 +38,17 @@ impl Who {
             Who::Own => "the engine's own",
             Who::Dlss => "DLSS",
             Who::Fsr => "FSR",
+            Who::Xess => "XeSS",
         }
     }
 }
 
-/// Those of ours, the best first.
+/// Those of ours that come by themselves, the best first. (XeSS only if the player names it.)
 const OURS: [Who; 2] = [Who::Dlss, Who::Fsr];
 
 /// Whether there is one of ours at all.
 pub(super) fn any() -> bool {
-    OURS.into_iter().any(Who::there)
+    OURS.into_iter().chain([Who::Xess]).any(Who::there)
 }
 
 /// An upscaler and how much of the output's width and height is drawn for it (bits of a float).
@@ -63,6 +66,7 @@ pub(crate) fn part_unsaid() -> f64 {
 }
 
 const NOTHING: u32 = u32::MAX;
+const XESS: u32 = 3;
 /// The number of the choice in the settings.
 static ASKED: AtomicU32 = AtomicU32::new(NOTHING);
 static ASKED_PART: AtomicU32 = AtomicU32::new(PART.to_bits());
@@ -72,6 +76,10 @@ static TAKEN: Mutex<Option<Choice>> = Mutex::new(None);
 /// An upscaler by its number in the settings (none: the best there is).
 pub(crate) fn ask(which: Option<u32>) {
     ASKED.store(which.unwrap_or(NOTHING), Relaxed);
+    // (Intel's library is only loaded for whoever wants it.)
+    if which == Some(XESS) {
+        super::xess::asked();
+    }
 }
 
 pub(crate) fn ask_part(part: Option<f64>) {
@@ -80,13 +88,16 @@ pub(crate) fn ask_part(part: Option<f64>) {
 
 /// Whether the player wants one of ours, as far as is known before there is a card: whether it is to be had shows later.
 pub(super) fn may_be_ours() -> bool {
-    matches!(ASKED.load(Relaxed), NOTHING | 1 | 2)
+    matches!(ASKED.load(Relaxed), NOTHING | 1..=XESS)
 }
 
-/// Who that number means: one that is not to be had leaves the engine's own.
+/// Who that number means: one that is not to be had leaves the engine's own; XeSS, whose library the player may only be about to fetch, what there would
+/// be without a choice.
 fn meant(which: u32, there: impl Fn(Who) -> bool) -> Who {
+    let best = || OURS.into_iter().find(|&w| there(w));
     let one = match which {
-        NOTHING => OURS.into_iter().find(|&w| there(w)),
+        NOTHING => best(),
+        XESS => Some(Who::Xess).filter(|&w| there(w)).or_else(best),
         1 => Some(Who::Dlss),
         2 => Some(Who::Fsr),
         _ => None,
@@ -109,6 +120,11 @@ impl std::fmt::Display for Choice {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "{}, the engine draws {:.3} of the output's width and height", self.who.name(), f32::from_bits(self.part))
     }
+}
+
+/// The player asks for XeSS, whoever does it now.
+pub(super) fn asks_for_xess() -> bool {
+    ASKED.load(Relaxed) == XESS
 }
 
 fn held<T>(lock: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
@@ -231,7 +247,9 @@ extern "system" fn size(fsr: usize, width: *mut i32, height: *mut i32, of_width:
         return said;
     }
     let part = f32::from_bits(part);
-    let (w, h) = (drawn(of_width, part), drawn(of_height, part));
+    // (XeSS takes nothing under a third, and a third may be no whole step.)
+    let least = |output: i32| if who == Who::Xess { (output + 3 * GRID - 1) / (3 * GRID) * GRID } else { 0 };
+    let (w, h) = (drawn(of_width, part).max(least(of_width)), drawn(of_height, part).max(least(of_height)));
     // SAFETY: the two answers the engine's function has just written.
     unsafe {
         width.write(w);
@@ -261,6 +279,7 @@ pub unsafe fn install(base: usize, hooks: &'static Hooks, kept: bool) -> Result<
     if !kept && let Some(card) = super::card::get() {
         super::dlss::install(&card.device);
         super::fsr::install(&card.device);
+        super::xess::install(&card.device, ASKED.load(Relaxed) == XESS);
     }
     super::generate::camera_is(base, hooks);
     ABLE.store(base + mode.caps, Relaxed);
@@ -305,10 +324,11 @@ mod tests {
 
     #[test]
     fn one_that_is_not_to_be_had_leaves_the_engine_s_own() {
-        let all = [NOTHING, 0, 1, 2, 3];
-        assert_eq!(all.map(|n| meant(n, |_| true)), [Who::Dlss, Who::Own, Who::Dlss, Who::Fsr, Who::Own]);
-        assert_eq!(all.map(|n| meant(n, |w| w == Who::Fsr)), [Who::Fsr, Who::Own, Who::Own, Who::Fsr, Who::Own]);
-        assert_eq!(all.map(|n| meant(n, |_| false)), [Who::Own; 5]);
+        let all = [NOTHING, 0, 1, 2, XESS, 4];
+        assert_eq!(all.map(|n| meant(n, |_| true)), [Who::Dlss, Who::Own, Who::Dlss, Who::Fsr, Who::Xess, Who::Own]);
+        // (With its library not there, or not yet, XeSS is what there would be without a choice.)
+        assert_eq!(all.map(|n| meant(n, |w| w == Who::Fsr)), [Who::Fsr, Who::Own, Who::Own, Who::Fsr, Who::Fsr, Who::Own]);
+        assert_eq!(all.map(|n| meant(n, |_| false)), [Who::Own; 6]);
     }
 
     #[test]

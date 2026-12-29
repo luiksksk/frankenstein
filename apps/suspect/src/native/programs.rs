@@ -48,3 +48,25 @@ pub(super) fn make_raw(task: &Task) -> Result<()> {
     println!("native         {made} programs for raw reflections made for {card}");
     Ok(())
 }
+
+/// The step that makes `render.woven.pack`: some mesh programs with several lanes in a thread ([`suspect_pack::make_woven`]).
+pub(super) fn make_woven(task: &Task) -> Result<()> {
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(1).max(1);
+    let containers = suspect_pack::of_game_woven(task.game.parent().context("the game's folder")?, threads).context("reading the game's shaders")?;
+    let card = task.card.parse().map_err(|()| anyhow!("no kind of card to make programs for: `{}`", task.card))?;
+    let went = suspect_pack::make_woven(&containers, card, task.work, task.out, threads, &|_| Ok(()), task.tell).map_err(|why| anyhow!(why))?;
+    ensure!(went.woven > 0, "none of the {} mesh programs could be made with several lanes in a thread", containers.len());
+    println!("native         {} mesh programs with several lanes in a thread made for {card}, {} not", went.woven, went.missing.len());
+    Ok(())
+}
+
+/// The step that makes `render.packed.pack`: the mesh and pixel programs that pass 16-bit values two to a dword ([`suspect_pack::make_packed`]).
+pub(super) fn make_packed(task: &Task) -> Result<()> {
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(1).max(1);
+    let containers = suspect_pack::of_game(task.game.parent().context("the game's folder")?, threads).context("reading the game's shaders")?;
+    let card = task.card.parse().map_err(|()| anyhow!("no kind of card to make programs for: `{}`", task.card))?;
+    let went = suspect_pack::make_packed(&containers, card, task.work, task.out, threads, &|_| Ok(()), task.tell).map_err(|why| anyhow!(why))?;
+    ensure!(went.packed > 0, "none of the game's programs could be made with 16-bit values two to a dword");
+    println!("native         {} programs with 16-bit values two to a dword made for {card}, {} not", went.packed, went.missing.len());
+    Ok(())
+}

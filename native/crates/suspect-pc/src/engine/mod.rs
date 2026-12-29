@@ -14,8 +14,14 @@ pub mod finer;
 pub mod effects;
 pub mod first_person;
 mod instance_list;
+mod job_share;
 pub(crate) mod jobs;
+#[cfg(test)]
+mod mapped;
 pub(crate) mod order;
+mod phase_room;
+pub(crate) mod phases;
+mod queue_put;
 pub mod rain;
 mod rain_range;
 mod ranges;
@@ -28,10 +34,17 @@ mod tables;
 mod textures;
 pub mod threads;
 pub mod view_angle;
+pub(crate) mod waits;
+mod wakes;
 mod weather;
 mod weathers;
 
 pub use small::leave_out_levels;
+
+/// Whether one of the changes that are on by themselves is: unless its variable says otherwise.
+fn enabled(name: &str) -> bool {
+    std::env::var_os(name).is_none() || suspect_core::switch::on(name)
+}
 
 /// Where the engine has its functions and data.
 pub fn places() -> Result<&'static Hooks, String> {
@@ -86,7 +99,14 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         textures::install(base)?;
         small::install(base, hooks)?;
         jobs::install(base)?;
+        job_share::install(base)?;
+        // (A frame less early at the worst: no reason not to start.)
+        if let Err(why) = waits::install(base) {
+            tracing::warn!("{why}; the engine waits as it did");
+        }
         order::install(base, hooks)?;
+        phase_room::install(base)?;
+        queue_put::install(base)?;
         effects::install(base)?;
         first_person::install(base, hooks)?;
         view_angle::install(base)?;

@@ -46,6 +46,27 @@ pub const AMD_FILES: [&str; 3] = [
 /// AMD's loader, the file [`crate::ffx`] loads.
 pub const AMD_LOADER: &str = "amd_fidelityfx_loader_dx12.dll";
 
+/// What `get-intel-xess.ps1` fetches of Intel's XeSS: the upscaler, and frame generation with the library that paces it.
+pub const INTEL_FILES: [&str; 3] = ["libxess.dll", "libxess_fg.dll", "libxell.dll"];
+
+/// Where `suspect-native get-xess` puts Intel's files, under `home` (the script's `-To`).
+pub fn intel_home_in(home: &Path) -> PathBuf {
+    home.join("intel-xess")
+}
+
+/// Whether all of Intel's files are in `dir`.
+pub fn fetched_intel(dir: &Path) -> bool {
+    INTEL_FILES.iter().all(|f| dir.join(f).is_file())
+}
+
+/// Whether the game would find Intel's files, where its own program looks for them (`intel.rs` there): the folder `SUSPECT_NATIVE_XESS_PATH` names,
+/// `xess` beside this program or its `native` folder or in there, and the fetched one.
+pub fn intel_there() -> bool {
+    let named = std::env::var_os("SUSPECT_NATIVE_XESS_PATH").filter(|v| !v.to_string_lossy().trim().is_empty()).map(PathBuf::from);
+    let beside = ["xess", "", "native/xess", "native"].into_iter().filter_map(beside_exe);
+    named.into_iter().chain(beside).chain(suspect_core::folders::home().map(|home| intel_home_in(&home))).any(|dir| fetched_intel(&dir))
+}
+
 /// Where `suspect-native get-dlss` puts NVIDIA's files, under `home` (the script's `-To`).
 pub fn nvidia_home_in(home: &Path) -> PathBuf {
     home.join("nvidia-sdk")
@@ -135,6 +156,11 @@ pub(crate) mod tests {
         assert_eq!(amd_in(&home), None, "the loader alone is not a fetch");
         put(&amd, &AMD_FILES);
         assert_eq!(amd_in(&home), Some(amd));
+        let intel = intel_home_in(&home);
+        put(&intel, &INTEL_FILES[..2]);
+        assert!(!fetched_intel(&intel), "libxell.dll is missing");
+        put(&intel, &INTEL_FILES);
+        assert!(fetched_intel(&intel));
         let _ = std::fs::remove_dir_all(&home);
     }
 }

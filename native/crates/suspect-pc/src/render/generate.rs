@@ -4,8 +4,8 @@
 //! the screen and may write again before that is shown, so they are copied there ([`copied`]); its camera, read at the same place ([`camera`]); and
 //! the picture itself, at the present (`screen_generated.rs`). The engine records the next frame while this one is still to be shown: what was
 //! gathered waits until the list it belongs to goes to the card ([`ran`]), which the thread that shows frames does. From Darner's `dlssfg.rs`
-//! (GPL-3.0-or-later). There are two generators: NVIDIA's, by way of us ([`super::dlssg`]) or of Streamline ([`super::streamline`]), and AMD's
-//! ([`super::fsr::generated`]). Ours and AMD's take what is gathered here, whoever made the engine's picture as large as the screen, as long as that was
+//! (GPL-3.0-or-later). There are three generators: NVIDIA's, by way of us ([`super::dlssg`]) or of Streamline ([`super::streamline`]), AMD's
+//! ([`super::fsr::generated`]) and Intel's ([`crate::intel::xefg`]). All but Streamline take what is gathered here, whoever made the engine's picture as large as the screen, as long as that was
 //! one of ours and not the engine's own.
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
@@ -34,8 +34,8 @@ fn held<T>(lock: &'static Mutex<T>) -> MutexGuard<'static, T> {
 pub(super) enum Generator {
     Dlss,
     Fsr,
-    /// Another one the settings know and that is not here yet.
-    Later(&'static str),
+    /// Intel's, which is a window's buffers of its own that make them at the present ([`crate::intel::xefg`]): settled at the start.
+    Xess,
 }
 
 impl Generator {
@@ -44,7 +44,7 @@ impl Generator {
         match self {
             Generator::Dlss => Some(0),
             Generator::Fsr => Some(1),
-            Generator::Later(_) => None,
+            Generator::Xess => None,
         }
     }
 }
@@ -54,7 +54,7 @@ impl std::fmt::Display for Generator {
         f.write_str(match self {
             Generator::Dlss => "DLSS",
             Generator::Fsr => "FSR",
-            Generator::Later(name) => name,
+            Generator::Xess => "XeSS",
         })
     }
 }
@@ -79,12 +79,84 @@ pub fn ask_generator(who: Option<u32>) {
     WHO.store(who.unwrap_or(0), Relaxed);
 }
 
+const XESS: u32 = 3;
+
+/// How many the player asks for to each frame, and whether that is Intel's to do.
+pub(crate) fn asked() -> u32 {
+    ASKED.load(Relaxed)
+}
+
+pub(crate) fn asks_intel() -> bool {
+    WHO.load(Relaxed) == XESS
+}
+
+/// What Intel's buffers take of the frame that is shown now.
+pub(crate) fn for_xefg() -> Option<crate::intel::XefgInputs> {
+    let taken = take();
+    if NOT_IN_CUTSCENES.load(Relaxed) && crate::trainer::cutscene_plays() || held_back(taken.is_some()) {
+        return None;
+    }
+    let Inputs { copies, said, view, .. } = taken?;
+    Some(crate::intel::XefgInputs {
+        depth: copies.depth.clone(),
+        vectors: copies.vectors.clone(),
+        vectors_size: said.vectors_size,
+        vectors_scale: said.vectors_scale.map(|v| if v == 0.0 { 1.0 } else { v }),
+        jitter: said.jitter,
+        reset: said.reset,
+        depth_inverted: said.inverted,
+        vectors_jittered: said.vectors_jittered,
+        vectors_at_output: said.vectors_size != said.render,
+        camera: view.map(|view| (single(&view.from_world), single(&view.to_clip))),
+        keep: copies,
+    })
+}
+
+/// So many frames of the world are shown as they are before Intel's library makes any, on a card of AMD's or Intel's.
+const HOLDS: u32 = 120;
+/// So many frames in a row that nothing was made as large as the screen for are a loading screen. (Those of the map and the pause menu do not count.)
+const LOADS: u32 = 30;
+
+/// How far the wait is.
+struct Hold {
+    /// Frames without inputs since the last one with them.
+    without: u32,
+    /// Frames with inputs that still go without generated pictures.
+    left: u32,
+}
+
+impl Hold {
+    /// A frame, with inputs or not, while the game stands still (`paused`) or not: whether none are made to it.
+    fn step(&mut self, inputs: bool, paused: bool, frames: u32) -> bool {
+        if !inputs {
+            self.without = self.without.saturating_add(u32::from(!paused));
+            if self.without > LOADS {
+                self.left = frames;
+            }
+            return false;
+        }
+        self.without = 0;
+        let held = self.left > 0;
+        self.left = self.left.saturating_sub(1);
+        held
+    }
+}
+
+/// Whether Intel's library leaves this frame alone, for it is one of the world's first after the start or a loading screen: while its textures and
+/// structures are still made some cards stopped (Mandy's finding). Asked once a frame.
+fn held_back(inputs: bool) -> bool {
+    static FRAMES: OnceLock<u32> = OnceLock::new();
+    static HOLD: Mutex<Option<Hold>> = Mutex::new(None);
+    let frames = *FRAMES.get_or_init(|| if matches!(crate::render::card_maker(), Some(0x1002 | 0x8086)) { HOLDS } else { 0 });
+    frames > 0 && held(&HOLD).get_or_insert(Hold { without: 0, left: frames }).step(inputs, suspect_input::paused(), frames)
+}
+
 /// Whom the settings' number means: if they leave it open, DLSS where it makes any, else FSR where that does.
 fn chosen(who: u32, can: [bool; 2]) -> Generator {
     match who {
         1 => Generator::Dlss,
         2 => Generator::Fsr,
-        3 => Generator::Later("XeSS"),
+        XESS => Generator::Xess,
         _ if !can[0] && can[1] => Generator::Fsr,
         _ => Generator::Dlss,
     }
@@ -136,6 +208,9 @@ pub(crate) fn rest_in_cutscenes(on: bool) {
 
 /// What it does now, for the menu.
 pub(crate) fn status() -> String {
+    if let Some(does) = crate::intel::xefg::status() {
+        return does;
+    }
     if asked_of_streamline() > 0
         && let Some(does) = super::streamline::does()
     {
@@ -166,6 +241,8 @@ pub(super) fn stands() -> (u32, Generator, Result<u32, String>) {
     let who = chosen(number, [answers[0].is_ok() || streamline, answers[1].is_ok()]);
     let each = if who == Generator::Dlss { forced(count) } else { count };
     let wanted = match allowed(each, who, number, &answers) {
+        // (So are they Intel's.)
+        Ok(1..) if crate::intel::xefg::presents() => Err(format!("{who}'s counts from the next start on")),
         // (The window is Streamline's until the game ends.)
         Ok(1..) if streamline && who != Generator::Dlss => Err(format!("{who}'s counts from the next start on")),
         Ok(1..) if super::upscaler::is_own() => Err(OWN.into()),
@@ -176,7 +253,7 @@ pub(super) fn stands() -> (u32, Generator, Result<u32, String>) {
 }
 
 /// Why there is none while the engine makes its picture as large as the screen itself.
-const OWN: &str = "it needs DLSS or FSR as the upscaler: the game's own does not say what is needed of a frame";
+const OWN: &str = "it needs DLSS, FSR or XeSS as the upscaler: the game's own does not say what is needed of a frame";
 
 /// How many are made to each frame, or why none.
 pub(super) fn wanted() -> Result<u32, String> {
@@ -185,6 +262,9 @@ pub(super) fn wanted() -> Result<u32, String> {
 
 /// So many are made to each frame by now, whoever makes them.
 pub(super) fn to_a_frame() -> u32 {
+    if crate::intel::xefg::presents() {
+        return crate::intel::xefg::shown_each().map_or(0, |(_, shown)| shown.saturating_sub(1));
+    }
     if super::streamline::live() { super::streamline::generated() } else { wanted().unwrap_or(0) }
 }
 
@@ -207,11 +287,11 @@ fn allowed(count: u32, who: Generator, number: u32, answers: &[Result<u32, Strin
     if count == 0 {
         return Ok(0);
     }
-    let Some(i) = who.place() else { return Err(format!("{who}'s is not in Native yet. Choose DLSS or FSR")) };
+    let Some(i) = who.place() else { return Err(format!("{who} makes them at the window's present, from the next start on")) };
     match (&answers[i], answers) {
         (Ok(most), _) => Ok(count.min(*most)),
         // (Nobody was named, and neither can.)
-        (_, [Err(dlss), Err(fsr)]) if !(1..=2).contains(&number) => Err(format!("DLSS: {dlss}; FSR: {fsr}")),
+        (_, [Err(dlss), Err(fsr)]) if !(1..=XESS).contains(&number) => Err(format!("DLSS: {dlss}; FSR: {fsr}")),
         (Err(why), _) => Err(format!("{who}: {why}")),
     }
 }
@@ -482,7 +562,7 @@ pub(super) fn copy(list: &ID3D12GraphicsCommandList7, depth: &Tex, vectors: &Tex
 /// The upscaler's work is in `list`, which is open: the frame's depth and movements are copied behind it. Nothing, if nobody wants them.
 /// [`recorded`] has to follow.
 pub(super) fn copied(list: &ID3D12GraphicsCommandList7, depth: &Tex, vectors: &Tex, said: Said) -> Option<Inputs> {
-    if !matches!(wanted(), Ok(1..)) && super::streamline::wants() == 0 && !super::warp::wanted() {
+    if !matches!(wanted(), Ok(1..)) && !(crate::intel::xefg::presents() && asked() > 0) && super::streamline::wants() == 0 && !super::warp::wanted() {
         return None;
     }
     let copies = match copy(list, depth, vectors) {

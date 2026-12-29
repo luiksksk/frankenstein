@@ -33,6 +33,7 @@ pub(super) struct Task<'a> {
     pub(super) tell: &'a dyn Fn(u64, u64),
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Step {
     pub(super) file: &'static str,
     /// What the file begins with.
@@ -46,6 +47,8 @@ pub(super) struct Step {
     /// The bytes it takes on the disk at the most, `work` included.
     room: u64,
     make: Option<fn(&Task) -> Result<()>>,
+    /// The game does not start without it. (Of the others it is only said that they could not be made, once.)
+    needed: bool,
 }
 
 /// The files the native program cannot do without, in the order they are made.
@@ -54,12 +57,29 @@ pub(super) const STEPS: [Step; 1] = [
     // table's constants at rows the driver does not know, in the pixel programs behind mesh programs, and twenty-seven compute programs, one for
     // the squares without stains, the others for reads outside a group's memory; every other is taken from 3's file. The programs for AMD's cards changed with the
     // word for the kind of card, which got a second half: with another word everything is made again, and nothing is taken from the file before.)
-    Step { file: "render.pack", tag: b"HUSTLER2", version: 3, nvidia: 4, label: "native.step.programs", room: 2 << 30, make: Some(super::programs::make) },
+    Step { file: "render.pack", tag: b"HUSTLER2", version: 3, nvidia: 4, label: "native.step.programs", room: 2 << 30, make: Some(super::programs::make), needed: true },
 ];
+
+/// The files of a start on this kind of card: [`STEPS`], and on NVIDIA's cards with mesh shaders the forms of some programs that such a card is quicker
+/// with, each in a file beside the pack, which stays as it is (`render/woven.rs`, `render/packed.rs`; from Mandy 2.2.4, NOTICE.md). The second are made with
+/// what the first do too, so they have another number without it.
+pub(super) fn steps(build: &str) -> Vec<Step> {
+    beside(build, |switch| std::env::var(switch).ok())
+}
+
+fn beside(build: &str, asked: impl Fn(&str) -> Option<String>) -> Vec<Step> {
+    let card = build.split_once(' ').and_then(|b| b.1.parse::<suspect_pack::Card>().ok());
+    let wanted = |switch: &str| card.is_some_and(|card| card.nvidia && card.mesh) && !matches!(asked(switch).as_deref().map(str::trim), Some("0" | "off" | "false" | "no"));
+    let (lanes, pairs) = (wanted("SUSPECT_NATIVE_SHADER_LANES"), wanted("SUSPECT_NATIVE_HALF_PAIRS"));
+    let step = |file, number, room, make| Step { file, tag: b"HUSTLER2", version: number, nvidia: number, label: "native.step.programs", room, make: Some(make), needed: false };
+    let woven = lanes.then(|| step("render.woven.pack", 1, 64 << 20, super::programs::make_woven as fn(&Task) -> Result<()>));
+    let packed = pairs.then(|| step("render.packed.pack", if lanes { 2 } else { 1 }, 1 << 30, super::programs::make_packed as fn(&Task) -> Result<()>));
+    STEPS.into_iter().chain(woven).chain(packed).collect()
+}
 
 /// The raw forms of the programs behind the reflections, for players who want those (`rr_raw`): the program does without. The other pack stays as it
 /// is, so nobody waits for that again.
-const RAW: [Step; 1] = [Step { file: "render.raw.pack", tag: b"HUSTLER2", version: 1, nvidia: 1, label: "native.step.programs", room: 64 << 20, make: Some(super::programs::make_raw) }];
+const RAW: [Step; 1] = [Step { file: "render.raw.pack", tag: b"HUSTLER2", version: 1, nvidia: 1, label: "native.step.programs", room: 64 << 20, make: Some(super::programs::make_raw), needed: true }];
 
 /// Whether the raw forms are still to be made.
 pub(super) fn wants_raw(folder: &Path, build: &str) -> bool {
@@ -119,6 +139,11 @@ impl Step {
         folder.join(format!("{}.from", self.file))
     }
 
+    /// Our own word that the file cannot be made here.
+    fn failed(&self, folder: &Path) -> PathBuf {
+        folder.join(format!("{}.not", self.file))
+    }
+
     /// The native program's word that the file came to harm (`render/pack.rs`).
     fn damaged(&self, folder: &Path) -> PathBuf {
         folder.join(format!("{}.damaged", self.file))
@@ -152,6 +177,9 @@ impl Step {
 
     /// (One without a note was put there by hand, as before there were notes.)
     fn is_there(&self, folder: &Path, build: &str) -> bool {
+        if !self.needed && std::fs::read_to_string(self.failed(folder)).is_ok_and(|note| note.trim() == self.from(build, 0)) {
+            return true;
+        }
         let Some(bytes) = self.whole(&folder.join(self.file)).filter(|_| !self.damaged(folder).exists()) else { return false };
         std::fs::read_to_string(self.note(folder)).map_or(true, |note| note.trim() == self.from(build, bytes))
     }
@@ -161,6 +189,17 @@ impl Step {
 /// BLAKE3 of the game's executable, and behind a space the kind of card.
 pub(super) fn missing<'a>(folder: &Path, build: &str, steps: &'a [Step]) -> Vec<&'a Step> {
     steps.iter().filter(|step| !step.is_there(folder, build)).collect()
+}
+
+/// Those of `missing` that are to be made: without the ones the program can do without where the disk has no room for them.
+pub(super) fn to_make<'a>(folder: &Path, build: &str, mut missing: Vec<&'a Step>) -> Result<Vec<&'a Step>> {
+    if can(folder, build, &missing).is_err() {
+        missing.retain(|step| step.needed);
+    }
+    if !missing.is_empty() {
+        can(folder, build, &missing)?;
+    }
+    Ok(missing)
 }
 
 fn size(folder: &Path) -> u64 {
@@ -184,8 +223,7 @@ pub(super) fn can(folder: &Path, build: &str, steps: &[&Step]) -> Result<()> {
 
 /// Makes every file that is missing, and prints how far that is for the window.
 pub(super) fn all(game: &Path, folder: &Path, build: &str, steps: &[Step]) -> Result<()> {
-    let missing = missing(folder, build, steps);
-    can(folder, build, &missing)?;
+    let missing = to_make(folder, build, missing(folder, build, steps))?;
     forget_others(folder, build, steps);
     for (n, step) in missing.iter().enumerate() {
         let said = Cell::new(None::<Instant>);
@@ -196,7 +234,17 @@ pub(super) fn all(game: &Path, folder: &Path, build: &str, steps: &[Step]) -> Re
             }
         };
         tell(0, 0);
-        one(game, folder, build, step, &tell).with_context(|| step.file)?;
+        let made = one(game, folder, build, step, &tell).with_context(|| step.file);
+        if let Err(why) = made {
+            if step.needed {
+                return Err(why);
+            }
+            // (Everything runs as it did without. One of before may be of another game or card.)
+            println!("native         without {}: {why:#}", step.file);
+            let _ = std::fs::remove_file(folder.join(step.file));
+            let _ = std::fs::remove_dir_all(step.work(folder, build));
+            super::put(&step.failed(folder), step.from(build, 0).as_bytes())?;
+        }
     }
     println!("{STEPS_DONE}");
     Ok(())
@@ -263,7 +311,7 @@ mod tests {
     }
 
     fn step(make: fn(&Task) -> Result<()>) -> Step {
-        Step { file: "render.pack", tag: b"HUSTLER2", version: 1, nvidia: 1, label: "native.step.programs", room: 1 << 10, make: Some(make) }
+        Step { file: "render.pack", tag: b"HUSTLER2", version: 1, nvidia: 1, label: "native.step.programs", room: 1 << 10, make: Some(make), needed: true }
     }
 
     #[test]

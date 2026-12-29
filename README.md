@@ -86,12 +86,17 @@ RTX 3060 12 GB, Ryzen 5 5600GT, 16 GB de RAM, 1920x1080 com DLSS *Ultra Quality*
 | Chuva de manhã | 34,2 | 0 |
 | Chuva à noite | 31,0 | 0 |
 
-A pior pausa foi de 0,6 segundo, para compilar um shader. São duas sessões, num PC só, e a rota já era conhecida pela lista de shaders usuais: outros lugares podem ter mais pausas.
+Com as **opções de fábrica** (DLSS a 67% da resolução), uma sessão de duas voltas: **32,0 de dia** (2 quadros acima de 100 ms) e **31,0 à noite** (1 quadro, de 0,6 segundo).
+
+Com o **gerador de quadros do FSR** e o perfil ajustado: 65 FPS na tela de dia (32 feitos pelo jogo) e 57 à noite (29 feitos pelo jogo). O gerador deixa a imagem mais fluida, mas não diminui o atraso dos controles, e precisa dos arquivos da AMD, que o programa oferece baixar.
+
+A pior pausa foi de 0,6 segundo, para compilar um shader. São poucas sessões, num PC só, e a rota já era conhecida pela lista de shaders usuais: outros lugares podem ter mais pausas.
 
 ## Problemas conhecidos
 
 - **Ainda há travadas**, principalmente nas primeiras sessões. Num dos nossos testes, uma volta de 1 minuto teve 12 quadros acima de 100 ms, mesmo com tudo preparado. A causa ainda não está provada.
 - **Lugares novos podem dar pausas de até alguns segundos** enquanto o preparo em segundo plano não termina, porque um shader pesado pode ser compilado na hora. Para preparar tudo antes de jogar, defina a variável de ambiente `SUSPECT_NATIVE_FULL_PREPARE` como `1`. No nosso PC isso levou uns 21 minutos.
+- **Chuva:** com o clima chuvoso ativo, chove e a rua molha. Mas em dois dias de jogo com o relógio adiantado não choveu sozinho, então ainda não sabemos se a chuva aparece no ciclo normal.
 - O modo multijogador do projeto original está aqui, mas não foi testado.
 - O Windows pode avisar que o programa é desconhecido, porque ele não tem assinatura digital. Confira o SHA-256 em `SHA256SUMS.txt`.
 

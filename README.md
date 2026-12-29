@@ -75,17 +75,18 @@ O programa não tem telemetria e não envia dados seus. Ele acessa a internet pa
 
 ### Números medidos
 
-RTX 3060 12 GB, Ryzen 5 5600GT, 16 GB de RAM, 1920x1080 com DLSS *Ultra Quality* (77% da resolução), ray tracing no baixo. Instalação do zero e, em seguida, 5 voltas de 1 minuto pela mesma rua. São quadros feitos pelo jogo, **sem contar quadros gerados**.
+RTX 3060 12 GB, Ryzen 5 5600GT, 16 GB de RAM, 1920x1080 com DLSS *Ultra Quality* (77% da resolução), ray tracing no baixo. Voltas de 1 minuto pela mesma rua: as de dia e de noite logo depois de uma instalação do zero, e as com chuva em outra sessão, com a chuva travada do começo ao fim. São quadros feitos pelo jogo, **sem contar quadros gerados**.
 
 | Volta | FPS médio | Quadros acima de 100 ms |
 |---|---|---|
 | Dia | 36,0 | 0 |
 | Noite | 32,1 | 1 |
-| Tempestade | 31,8 | 0 |
-| Chuva | 32,2 | 2 |
 | Dia, de novo | 34,6 | 3 |
+| Tempestade no fim da tarde | 30,6 | 2 |
+| Chuva de manhã | 34,2 | 0 |
+| Chuva à noite | 31,0 | 0 |
 
-A pior pausa foi de 0,6 segundo, para compilar um shader. É uma sessão só, num PC só, e a rota já era conhecida pela lista de shaders usuais: outros lugares podem ter mais pausas.
+A pior pausa foi de 0,6 segundo, para compilar um shader. São duas sessões, num PC só, e a rota já era conhecida pela lista de shaders usuais: outros lugares podem ter mais pausas.
 
 ## Problemas conhecidos
 

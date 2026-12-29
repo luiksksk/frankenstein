@@ -193,6 +193,7 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
     const F4: usize = 0x73;
     const F9: usize = 0x78;
     const F10: usize = 0x79;
+    const F11: usize = 0x7a;
     const STILL_DOWN: isize = 1 << 30;
     const IN_THE_MAKING: usize = 0xE5;
     if THREAD.get().is_none() {
@@ -236,6 +237,12 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
         WM_KEYDOWN | WM_SYSKEYDOWN if ours && screenshot::is_key(wparam) => {
             if !again {
                 screenshot::take();
+            }
+            true
+        }
+        WM_KEYDOWN | WM_SYSKEYDOWN if ours && wparam == F11 => {
+            if !again {
+                screenshot::take_apart();
             }
             true
         }

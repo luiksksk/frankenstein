@@ -20,7 +20,7 @@ const WAITS: Duration = Duration::from_secs(10);
 
 fn folder() -> Option<PathBuf> {
     let of = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let home = of("SUSPECT_NATIVE_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("suspect-native")));
+    let home = of("SUSPECT_NATIVE_HOME").or_else(|| of("SUSPECT_NATIVE_FETCHED")).or_else(|| Some(of("LOCALAPPDATA")?.join("suspect-native")));
     let set = std::env::var("SUSPECT_NATIVE_SCREENSHOT_DIR").ok().filter(|set| !set.trim().is_empty());
     folder_for(Some(set.as_deref().unwrap_or(crate::settings::screenshot_folder())), of("USERPROFILE"), home)
 }
@@ -58,6 +58,24 @@ pub(crate) fn is_key(vk: usize) -> bool {
 /// Takes one of what is shown now, and says so when it is there. Nobody waits for it.
 pub(crate) fn take() {
     begin();
+}
+
+/// F11 wants more: beside the picture, each step it was made of and what was drawn in it (`render/sheet.rs`), for whoever looks into a
+/// fault of the picture on a card we do not have. Some 80 MB, and only when asked for.
+pub(crate) fn take_apart() {
+    let Some(path) = begin() else { return };
+    let steps = path.with_extension("");
+    crate::render::contact_sheet(&steps);
+    tracing::info!("screenshot: its steps go to {}-*", steps.display());
+    let told = move || {
+        if let Err(why) = crate::render::arrays_told(&steps) {
+            tracing::warn!("screenshot: the arrays of textures: {why}");
+        }
+    };
+    if let Err(why) = std::thread::Builder::new().name("pc-arrays".into()).spawn(told) {
+        tracing::warn!("screenshot: the arrays of textures: {why}");
+    }
+    panels::notice("Diagnostico", path.parent().unwrap_or(Path::new("")).display().to_string());
 }
 
 /// The same; the path it will have, or none if there is one under way or it cannot be.

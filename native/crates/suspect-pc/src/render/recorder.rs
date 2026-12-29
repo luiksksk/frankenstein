@@ -1405,8 +1405,15 @@ impl Recorder {
             match indirect {
                 None => list.Dispatch(groups[0], groups[1], groups[2]),
                 Some(address) => {
+                    let alone = self.program.as_ref().is_some_and(|(_, program)| program.alone);
+                    if alone {
+                        super::rays::barrier(&list);
+                    }
                     if !self.indirect(&list, 2, address) {
                         return;
+                    }
+                    if alone {
+                        super::rays::barrier(&list);
                     }
                 }
             }
@@ -2499,7 +2506,7 @@ impl Recorder {
                 self.set(list, n, v.param, Kind::Shader, if va == 0 { nothing } else { va & !15 });
             }
             for v in &stage.structures {
-                let at = roots.table_at(v.slot).map_or(0, |i| self.structure_of(n, i, v.entry));
+                let at = roots.table_at(v.slot).map_or(r.rays.nothing, |i| self.structure_of(n, i, v.entry));
                 self.set(list, n, v.param, Kind::Shader, at);
                 if let Some(param) = v.places {
                     let places = r.rays.beside(at).map_or(nothing, |place| r.rays.pool() + place);

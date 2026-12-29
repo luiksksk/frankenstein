@@ -63,7 +63,7 @@ pub(super) const STEPS: [Step; 1] = [
     // card but NVIDIA's: the card divides whole numbers itself, as on NVIDIA's; the console's sequence had the light around black on walls and floors in
     // the shade; and on AMD's no operation is `fast` any more. 6: the pixel programs that discard at the loops' limit alone test the depth first; for NVIDIA's
     // cards only those are made again.)
-    Step { file: "render.pack", tag: b"HUSTLER2", version: 6, nvidia: 6, amd: 6, label: "native.step.programs", room: 2 << 30, make: Some(super::programs::make), needed: true },
+    Step { file: "render.pack", tag: b"HUSTLER2", version: 6, nvidia: 6, amd: 7, label: "native.step.programs", room: 2 << 30, make: Some(super::programs::make), needed: true },
 ];
 
 /// The files of a start on this kind of card: [`STEPS`], and on NVIDIA's cards with mesh shaders the forms of some programs that such a card is quicker

@@ -84,6 +84,78 @@ impl Module {
         }
     }
 
+    /// The fine detail of brick, wood and tiles comes from an array of textures the program reads twice with derivatives of its own and blends
+    /// (`sampleGrad`, so that no repetition shows): a normal's two parts, used as `2 r - 1`, and a shade, used as `b - 0.5`. No such texel is
+    /// nought in both parts of the normal, nor without a number. Where the card gives that all the same, the detail is the one that changes nothing.
+    /// How many places it was put in.
+    pub(crate) fn detail_or_none(&mut self) -> usize {
+        let mut places = 0;
+        for b in 0..self.blocks.len() {
+            let phis = self.blocks[b].phis.clone();
+            let here = |v: V| if let V::Inst(i) = v { phis.contains(&i) } else { false };
+            let (mut normal, mut shade, mut users) = (Vec::new(), Vec::new(), Vec::new());
+            for &i in &self.blocks[b].body {
+                match &self.insts[i as usize].op {
+                    Op::Call(f, a) if a.len() == 4 && self.funcs[*f as usize].name == "dx.op.tertiary.f32" => {
+                        let mad = self.int_value(a[0]) == Some(46) && self.float_k(a[2]) == Some(2.0) && self.float_k(a[3]) == Some(-1.0);
+                        if mad && here(a[1]) {
+                            normal.push(a[1]);
+                            users.push(i);
+                        }
+                    }
+                    &Op::Bin(Bin::Add, x, y) => {
+                        let v = if self.float_k(x) == Some(-0.5) { y } else if self.float_k(y) == Some(-0.5) { x } else { continue };
+                        if here(v) {
+                            shade.push(v);
+                            users.push(i);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let (&[r, g], &[s]) = (&normal[..], &shade[..]) else { continue };
+            if r == g || r == s || g == s || ![r, g, s].into_iter().all(|v| self.of_own_derivatives(v, 6)) {
+                continue;
+            }
+            let end = self.blocks[b].body.len();
+            let (none, one, half) = (self.f32(0), self.f32(1.0f32.to_bits()), self.f32(0.5f32.to_bits()));
+            // (Ordered: what is no number is in no range.)
+            let sum = self.bin(b, Bin::Add, r, g);
+            let mut good = self.cmp(b, pred::OGT, sum, none);
+            for v in [r, g, s] {
+                let (least, most) = (self.cmp(b, pred::OGE, v, none), self.cmp(b, pred::OLE, v, one));
+                let within = self.bin(b, Bin::And, least, most);
+                good = self.bin(b, Bin::And, good, within);
+            }
+            let instead = [r, g, s].map(|v| (v, self.select(b, good, v, half)));
+            let new = |v: V| instead.iter().find(|(old, _)| *old == v).map_or(v, |&(_, n)| n);
+            for i in users {
+                match &mut self.insts[i as usize].op {
+                    Op::Call(_, a) => a[1] = new(a[1]),
+                    Op::Bin(_, x, y) => (*x, *y) = (new(*x), new(*y)),
+                    _ => {}
+                }
+            }
+            let made = self.blocks[b].body.split_off(end);
+            self.blocks[b].body.splice(0..0, made);
+            places += 1;
+        }
+        places
+    }
+
+    /// Whether a texture read with derivatives of the program's own is among what `v` is made of, `depth` steps back.
+    fn of_own_derivatives(&self, v: V, depth: u32) -> bool {
+        let (V::Inst(i), true) = (v, depth > 0) else { return false };
+        let back = |v: V| self.of_own_derivatives(v, depth - 1);
+        match &self.insts[i as usize].op {
+            Op::Extract(V::Inst(c), _) => matches!(&self.insts[*c as usize].op, Op::Call(f, _) if self.funcs[*f as usize].name.starts_with("dx.op.sampleGrad")),
+            Op::Phi(of) => of.iter().any(|&(v, _)| back(v)),
+            &Op::Bin(Bin::Add | Bin::Sub | Bin::Mul, x, y) => back(x) || back(y),
+            Op::Call(f, a) if self.funcs[*f as usize].name == "dx.op.tertiary.f32" => a[1..].iter().any(|&v| back(v)),
+            _ => false,
+        }
+    }
+
     /// `high(a * M) >> s` that is `a / d` for every `a` there can be: the division. (As the console's compiler divides by a constant; the
     /// host's makes its own of it.) With `M = (2^n + over) / d` and `n = 32 + s` it is, as long as `a * over` stays below `2^n`.
     fn lean_divide_by_constants(&mut self) -> bool {

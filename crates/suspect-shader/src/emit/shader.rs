@@ -1157,6 +1157,9 @@ impl Shader {
             {
                 self.flags |= flags::EARLY_DEPTH;
             }
+            if self.pixel && super::detail_guarded() {
+                self.m.detail_or_none();
+            }
             // (Last: the clean-up knows such a read for one of a value all lanes have, and takes it out.)
             if self.pixel && super::radeon().is_some() {
                 self.m.views_of_the_first_lane(VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed));

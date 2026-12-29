@@ -201,6 +201,13 @@ pub fn contact_sheet(path: &std::path::Path) {
     sheet::ask(path);
 }
 
+/// What the card has of every array of textures, in `<path>-arrays.txt`. Takes a while: not on a thread of the game's.
+pub fn arrays_told(path: &std::path::Path) -> std::io::Result<()> {
+    let mut name = path.as_os_str().to_owned();
+    name.push("-arrays.txt");
+    std::fs::write(name, handles::arrays().join("\n"))
+}
+
 /// How many of the engine's pipelines are asked for and not made yet.
 pub fn pipelines_waiting() -> u64 {
     hooks::pipelines_waiting()

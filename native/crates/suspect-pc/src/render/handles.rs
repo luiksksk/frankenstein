@@ -183,6 +183,11 @@ pub(crate) fn level_image(handle: u64, level: u32) -> Option<CpuImage> {
     ask(|f| f.level_image(handle, level), || None)
 }
 
+/// What the card has of the arrays of textures ([`Files::arrays`]).
+pub(crate) fn arrays() -> Vec<String> {
+    ask(Files::arrays, Vec::new)
+}
+
 /// The first `bytes` of a loaded texture as they came.
 pub(crate) fn memory_start(handle: u64, bytes: usize) -> Result<Arc<[u8]>, String> {
     ask(|f| f.memory_start(handle, bytes), || Err("its books panicked".into()))

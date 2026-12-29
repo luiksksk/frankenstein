@@ -454,3 +454,58 @@ fn normalized_codes_by_a_reciprocal_are_one_ulp_off_at_most() {
         }
     }
 }
+
+/// A detail read with derivatives of the program's own and joined with the plain read, as brick, wood and tiles have it: used only where the card
+/// gave one; a program that uses the join otherwise stays as it is.
+#[test]
+fn a_detail_that_came_to_nothing_changes_nothing() {
+    let make = |scale: f32| {
+        let Kit { mut m, b, .. } = kit();
+        let (f, i32t) = (m.float(), m.int(32));
+        let four = m.named_struct("dx.types.ResRet.f32", vec![f, f, f, f, i32t]);
+        let read = m.func_ty(four, vec![i32t]);
+        let [own, plain] = ["dx.op.sampleGrad.f32", "dx.op.sample.f32"].map(|n| m.function(n, read, Some(Attr::ReadOnly), false));
+        let mad_ty = m.func_ty(f, vec![i32t, f, f, f]);
+        let mad = m.function("dx.op.tertiary.f32", mad_ty, Some(Attr::ReadNone), false);
+        let (left, right, join) = (m.new_block(), m.new_block(), m.new_block());
+        let (zero, one) = (m.i32(0), m.i32(1));
+        let way = m.cmp(b, pred::IULT, zero, one);
+        m.terminate(b, Term::CondBr(way, left, right));
+        let mut came = [Vec::new(), Vec::new(), Vec::new()];
+        for (at, f) in [(left, own), (right, plain)] {
+            let all = m.call(at, f, vec![zero]);
+            (0..3).for_each(|n| {
+                let v = m.extract(at, all, n);
+                came[n as usize].push((v, at));
+            });
+            m.terminate(at, Term::Br(join));
+        }
+        let [x, y, z] = came.map(|of| {
+            let p = m.phi(join, f);
+            m.set_phi(p, of);
+            p
+        });
+        let (code, by, less, half) = (m.i32(46), m.f32(scale.to_bits()), m.f32((-1.0f32).to_bits()), m.f32((-0.5f32).to_bits()));
+        m.call(join, mad, vec![code, x, by, less]);
+        m.call(join, mad, vec![code, y, by, less]);
+        m.bin(join, Bin::Add, half, z);
+        m.terminate(join, Term::Ret);
+        (m, join, [x, y, z])
+    };
+    let (mut m, join, joined) = make(2.0);
+    assert_eq!(m.detail_or_none(), 1);
+    assert_eq!(count(&m, |op| matches!(op, Op::Select(..))), 3);
+    // (What used the three has the choices now, which stand before it.)
+    let body = m.blocks[join].body.clone();
+    let last = body.iter().rposition(|&i| matches!(m.insts[i as usize].op, Op::Select(..))).unwrap();
+    for &i in &body[last + 1..] {
+        let used: Vec<V> = match &m.insts[i as usize].op {
+            Op::Call(_, a) => a.clone(),
+            &Op::Bin(_, x, y) => vec![x, y],
+            other => panic!("{other:?} behind the choices"),
+        };
+        assert!(!used.iter().any(|v| joined.contains(v)));
+    }
+    assert_eq!(body.len() - last - 1, 3);
+    assert_eq!(make(4.0).0.detail_or_none(), 0);
+}

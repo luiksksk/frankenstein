@@ -1626,6 +1626,35 @@ impl Files {
         Some(picture(&layout, level, self.card.read(&tex, &layout, level)?))
     }
 
+    /// A line for each array of textures there is (up to 400), as the card has it: of each slice, how much of its finest level there and of one of its
+    /// last is not nought. For whoever looks into a fault of the picture on a card we do not have. Waits for the card: on a thread of its own.
+    pub(super) fn arrays(&self) -> Vec<String> {
+        let all: Vec<(usize, Arc<Tex>, Arc<Layout>)> = {
+            let books = self.books();
+            let of = |(n, (_, r)): (usize, &(u16, Option<Box<Record>>))| r.as_ref().and_then(|r| Some((n, r.shown.clone()?, r.layout.clone()?)));
+            books.all.iter().enumerate().filter_map(of).filter(|(_, _, l)| !tiles::volume(l) && tiles::slices(l) > 1).take(400).collect()
+        };
+        let one = |(n, tex, l): (usize, Arc<Tex>, Arc<Layout>)| {
+            let (d, slices) = (&l.desc, tiles::slices(&l));
+            let filled = |level: u32| {
+                let bytes = Rows::of(&l, level, 1).bytes() * u64::from(slices);
+                if bytes > 64 << 20 {
+                    return "too much".into();
+                }
+                let Some(bytes) = self.card.read(&tex, &l, level) else { return "not read".into() };
+                let each = (bytes.len() / slices as usize).max(1);
+                let parts: Vec<String> = bytes.chunks(each).map(|s| (100 * s.iter().filter(|&&b| b != 0).count() / s.len().max(1)).to_string()).collect();
+                parts.join(" ")
+            };
+            let (fine, last) = (tex.held, (d.mips - 1).saturating_sub(2).max(tex.held));
+            format!(
+                "{n} {}x{} slices {slices} mips {} from {} (made from {}) format {}: level {fine}: {} | level {last}: {}",
+                d.width, d.height, d.mips, tex.held, tex.base, tex.format(), filled(fine), filled(last)
+            )
+        };
+        all.into_iter().map(one).collect()
+    }
+
     pub(super) fn memory_start(&self, handle: u64, bytes: usize) -> Result<Arc<[u8]>, String> {
         self.counts.starts.fetch_add(1, Relaxed);
         let mut books = self.books();

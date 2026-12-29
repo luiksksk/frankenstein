@@ -108,6 +108,9 @@ fn main() {
                         kept
                     };
                     let kept = if *no_rays { "#include \"no_rays.hlsli\"\n".to_owned() + &kept } else { kept };
+                    // (A Radeon is given no ray that comes from infinity or goes nowhere: `sound_rays.hlsli`.)
+                    let traced = *exact && !*no_rays && from.with_extension("views").is_file();
+                    let kept = if traced { "#include \"sound_rays.hlsli\"\n".to_owned() + &kept } else { kept };
                     let kept = match wide {
                         true => format!("{}#include \"waves_of_64.hlsli\"\n{kept}", if threads(&text).is_some_and(|n| n <= 32) { "#define SUSPECT_NATIVE_ONE_WAVE\n" } else { "" }),
                         false => kept,

@@ -1,0 +1,123 @@
+# Frankenstein 0.1.0 (beta de teste)
+
+*English summary at the end.*
+
+Programa para rodar no Windows a **sua própria cópia** do jogo. É uma versão modificada do Suspect Native 3.0.1, que vem do Darner. Não tem relação com a Rockstar Games nem com a Take-Two, e não é oficial do Suspect nem do Darner.
+
+**O jogo não vem junto: você precisa ter a sua cópia.** Quase todos os shaders são gerados no seu PC, a partir dela. Uma parte menor já vem no programa: são versões corrigidas herdadas do Suspect Native e do Darner, escritas a partir dos shaders do jogo.
+
+## O que muda em relação ao Suspect Native 3.0.1
+
+- **Placas sem mesh shader:** o programa não recusa mais essas placas e refaz esse trabalho de outro jeito. **Experimental:** só foi testado simulando a falta de mesh shader numa RTX 3060.
+- **Chuva e clima:** as correções já vêm ligadas.
+- **Travadas em placas NVIDIA:** o motor original apagava o cache do driver depois de preparar os shaders. Em PCs onde o Windows não guarda uma cópia, as travadas voltavam. Agora o cache fica. No nosso teste, uma cena que tinha 29 quadros acima de 100 ms passou a ter 1. **Ainda não resolve tudo:** veja os problemas conhecidos.
+- **Queda de FPS por falta de memória especial:** em alguns inícios, o motor só conseguia uma parte pequena da memória de que precisa para as constantes, e o jogo ficava preso no processador. Agora ela é reservada antes de tudo. No nosso teste, a mesma cena foi de 25 a 28 FPS para 35 FPS.
+- **Primeira abertura mais curta:** antes de jogar, ele prepara só os shaders que o jogo costuma usar. O resto é feito em segundo plano depois que você fecha o jogo.
+- **Atualização pelo GitHub:** ele avisa quando sai versão nova e só troca se você aceitar.
+
+## O que precisa
+
+- Windows 10 ou 11 de 64 bits, com o driver de vídeo atualizado.
+- A versão **1.0.2.1** do jogo. Outras versões são recusadas.
+- [Visual C++ 2015-2022 x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- Placa com Direct3D 12, Shader Model 6.6 e *enhanced barriers*. Se faltar algo, o programa diz o que é.
+- Espaço livre: uns 5 GB para começar e até 8 GB quando todos os shaders estiverem prontos. Em placas NVIDIA, até 3 GB disso ficam no `C:`, no cache do driver.
+- Resizable BAR ligado na BIOS ajuda bastante.
+
+## Como usar
+
+1. Faça uma cópia do seu save.
+2. Coloque o `frankenstein.exe` na pasta do jogo, ao lado de `game_scarlett_master.exe`.
+3. Abra com dois cliques.
+4. Ele pergunta se pode baixar os arquivos de DLSS ou FSR, direto dos sites da NVIDIA e da AMD.
+5. A primeira abertura demora: no nosso PC (Ryzen 5 5600GT e SSD SATA) levou 9 minutos. Deixe os shaders terminarem; é isso que evita a maior parte das travadas. Depois que você fechar o jogo, o programa continua preparando o resto por um tempo, com prioridade baixa. Se abrir o jogo de novo, ele para sozinho.
+
+O menu de opções abre com **F1**. Configurações e saves ficam em `%LOCALAPPDATA%\frankenstein`.
+
+## Atualizações
+
+Ao abrir com dois cliques, o programa olha nesta página do GitHub se existe uma versão nova e **pergunta antes de baixar**. Ele confere o SHA-256, troca o próprio `.exe` e abre o jogo. Saves, configurações e shaders já prontos ficam onde estão. Uma versão nova pode precisar refazer uma parte dos shaders.
+
+- **Voltar para a versão anterior:** ela fica na mesma pasta como `frankenstein.exe.old`. Apague o `frankenstein.exe` e tire o `.old` do nome.
+- **Desligar:** defina a variável de ambiente `SUSPECT_NATIVE_NO_UPDATE` como `1`.
+- **Sem internet:** o jogo abre normalmente.
+
+## Vírus: como conferir
+
+Existem ports falsos e comentários com comandos maliciosos circulando. Para não cair nisso:
+
+- **Baixe só daqui:** [github.com/luiksksk/frankenstein/releases](https://github.com/luiksksk/frankenstein/releases). Cópias em outros lugares não são nossas.
+- **Nunca pedimos** para desligar o antivírus, abrir como administrador ou colar comandos vindos de comentários.
+- **Cada lançamento passa por dois antivírus**, Microsoft Defender e ClamAV, em máquinas limpas do GitHub. O [resultado é público](https://github.com/luiksksk/frankenstein/actions/workflows/antivirus.yml), e o teste confere antes se o antivírus está mesmo funcionando.
+- **Confira o seu arquivo.** Este comando tem de mostrar o mesmo código que está em `SHA256SUMS.txt`:
+
+```powershell
+Get-FileHash .\frankenstein.exe -Algorithm SHA256
+```
+
+Código da versão 0.1.0: `1cca596492ea3dd443ec47073991b7e250474a9cc2362912c4eb0fcada0e8ff7`
+
+- **Segunda opinião:** você pode enviar o arquivo ao [VirusTotal](https://www.virustotal.com/). Um ou outro antivírus pode dar alarme falso, porque o programa não tem assinatura digital e troca o próprio arquivo ao atualizar.
+
+Nenhum antivírus garante 100%. Por isso o código está todo aqui, e você pode [compilar o seu](COMPILAR.md).
+
+## Privacidade
+
+O programa não tem telemetria e não envia dados seus. Ele acessa a internet para ver se há versão nova no GitHub, para baixar os arquivos de DLSS ou FSR se você aceitar, e no modo multijogador, se você usar.
+
+## Onde foi testado
+
+| Placa | Situação |
+|---|---|
+| RTX 3060 12 GB | Testada |
+| Outras RTX, RX 6000 ou mais nova, Intel Arc | **Não testadas nesta versão** |
+| GTX 10, GTX 16, RX 400/500, Vega, RX 5000 | **Não testadas.** Podem não abrir, travar ou ter falhas de imagem |
+
+### Números medidos
+
+RTX 3060 12 GB, Ryzen 5 5600GT, 16 GB de RAM, 1920x1080 com DLSS *Ultra Quality* (77% da resolução), ray tracing no baixo. Instalação do zero e, em seguida, 5 voltas de 1 minuto pela mesma rua. São quadros feitos pelo jogo, **sem contar quadros gerados**.
+
+| Volta | FPS médio | Quadros acima de 100 ms |
+|---|---|---|
+| Dia | 36,0 | 0 |
+| Noite | 32,1 | 1 |
+| Tempestade | 31,8 | 0 |
+| Chuva | 32,2 | 2 |
+| Dia, de novo | 34,6 | 3 |
+
+A pior pausa foi de 0,6 segundo, para compilar um shader. É uma sessão só, num PC só, e a rota já era conhecida pela lista de shaders usuais: outros lugares podem ter mais pausas.
+
+## Problemas conhecidos
+
+- **Ainda há travadas**, principalmente nas primeiras sessões. Num dos nossos testes, uma volta de 1 minuto teve 12 quadros acima de 100 ms, mesmo com tudo preparado. A causa ainda não está provada.
+- **Lugares novos podem dar pausas de até alguns segundos** enquanto o preparo em segundo plano não termina, porque um shader pesado pode ser compilado na hora. Para preparar tudo antes de jogar, defina a variável de ambiente `SUSPECT_NATIVE_FULL_PREPARE` como `1`. No nosso PC isso levou uns 21 minutos.
+- O modo multijogador do projeto original está aqui, mas não foi testado.
+- O Windows pode avisar que o programa é desconhecido, porque ele não tem assinatura digital. Confira o SHA-256 em `SHA256SUMS.txt`.
+
+## Se der errado
+
+Conte a placa, a memória, a versão do driver e o que estava fazendo. O comando abaixo junta os registros num `.zip`; olhe o conteúdo antes de enviar.
+
+```powershell
+.\frankenstein.exe zip-logs
+```
+
+## Licença e créditos
+
+GPL-3.0 ou posterior. O código-fonte desta versão acompanha o lançamento.
+
+Este trabalho existe por causa de: **Suspect Native**, **Darner** (TrustNo1 e colaboradores), **Hustler** (CoinTosser), **larp** (CNF) e **LarpCity**, **vodka** (skuza), **vodka-legacy** (a ideia de refazer o mesh shader), **worldsmith** (worldsmithh) e **TrueKeys** (FiveNine). A lista completa está em `NOTICE.md` e `CREDITS.md`.
+
+Quer ajudar? Veja [CONTRIBUTING.md](CONTRIBUTING.md) e [COMPILAR.md](COMPILAR.md).
+
+## English summary
+
+Frankenstein is a beta fan project that runs **your own copy** of the game (version 1.0.2.1) on Windows. It is a modified version of Suspect Native 3.0.1, which comes from Darner. It is not affiliated with Rockstar Games, Take-Two, Suspect or Darner. **The game is not included.**
+
+- Put `frankenstein.exe` next to `game_scarlett_master.exe` and double-click it. The first start compiles shaders and takes a while.
+- Only tested on an RTX 3060 12 GB. Support for cards without mesh shaders is experimental and has never run on a real one. **We are looking for testers.**
+- Stutters can still happen, mostly in the first sessions. Places you have not visited yet can pause for a few seconds until background preparation is done; set `SUSPECT_NATIVE_FULL_PREPARE=1` to prepare everything before playing (about 21 minutes here).
+- Back up your save first. Report problems in Issues with your GPU, RAM and driver version.
+- **Fake ports with malware exist: download only from this page.** Every release is scanned by Microsoft Defender and ClamAV on GitHub's machines ([public results](https://github.com/luiksksk/frankenstein/actions/workflows/antivirus.yml)). Compare the SHA-256 with `SHA256SUMS.txt`.
+- No telemetry. It checks this GitHub page for new versions and asks before updating (`SUSPECT_NATIVE_NO_UPDATE=1` turns that off).
+- GPL-3.0-or-later.

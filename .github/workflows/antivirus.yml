@@ -1,0 +1,70 @@
+# Passa dois antivirus nos arquivos de um lancamento, em maquinas limpas do GitHub. O resultado fica publico na aba Actions.
+# Scans the files of a release with two engines on clean GitHub machines. Anyone can read the result in the Actions tab.
+name: Antivirus
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Lancamento / release tag"
+        required: true
+permissions:
+  contents: read
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+jobs:
+  defender:
+    name: Microsoft Defender
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Baixar e conferir o SHA-256
+        shell: pwsh
+        run: |
+          gh release download $env:TAG -D arquivos; if ($LASTEXITCODE) { exit 1 }
+          foreach ($l in Get-Content arquivos/SHA256SUMS.txt) {
+            $h, $f = $l -split ' \*', 2
+            $real = (Get-FileHash "arquivos/$f" -Algorithm SHA256).Hash.ToLower()
+            "$real  $f"; if ($real -ne $h) { throw "SHA-256 diferente: $f" }
+          }
+      - name: Atualizar e verificar
+        shell: pwsh
+        run: |
+          $mp = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -EA SilentlyContinue | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
+          if (-not $mp) { $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
+          Set-Service WinDefend -StartupType Automatic -EA SilentlyContinue; Start-Service WinDefend -EA SilentlyContinue
+          & $mp -SignatureUpdate
+          Get-MpComputerStatus | Format-List AMEngineVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated, AntivirusEnabled
+          # Controle: o arquivo de teste padrao dos antivirus (inofensivo) tem de ser acusado. Senao, "nada achado" nao vale nada.
+          New-Item -ItemType Directory controle -Force | Out-Null
+          $partes = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$', 'EICAR-STANDARD-', 'ANTIVIRUS-TEST-FILE!$H+H*'
+          [IO.File]::WriteAllText("$pwd\controle\teste.txt", ($partes -join ''))
+          & $mp -Scan -ScanType 3 -File "$pwd\controle" -DisableRemediation; $controle = $LASTEXITCODE
+          if ($controle -ne 2) { throw "o antivirus nao acusou o arquivo de controle (codigo $controle)" }
+          "Controle acusado, como devia. Agora os arquivos do lancamento:"
+          & $mp -Scan -ScanType 3 -File "$pwd\arquivos" -DisableRemediation; $r = $LASTEXITCODE
+          "| Microsoft Defender | codigo $r (0 = nada encontrado) |" >> $env:GITHUB_STEP_SUMMARY
+          if ($r -ne 0) { throw "o Defender acusou algo (codigo $r)" }
+          exit 0
+  clamav:
+    name: ClamAV
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Baixar e conferir o SHA-256
+        run: |
+          gh release download "$TAG" -D arquivos
+          cd arquivos && sha256sum -c SHA256SUMS.txt
+      - name: Instalar, atualizar e verificar
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clamav >/dev/null
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --quiet; clamscan --version
+          mkdir controle; printf '%s%s%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' 'EICAR-STANDARD-' 'ANTIVIRUS-TEST-FILE!$H+H*' > controle/teste.txt
+          if clamscan controle; then echo "o antivirus nao acusou o arquivo de controle"; exit 1; fi
+          echo "Controle acusado, como devia. Agora os arquivos do lancamento:"
+          clamscan -r --max-filesize=1000M --max-scansize=2000M --max-files=100000 --alert-exceeds-max=yes arquivos
+          echo "| ClamAV | nada encontrado |" >> "$GITHUB_STEP_SUMMARY"

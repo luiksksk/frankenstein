@@ -414,7 +414,7 @@ impl Sheets {
             let wait = || {
                 let group = D3D12_BARRIER_GROUP { Type: D3D12_BARRIER_TYPE_GLOBAL, NumBarriers: 1, Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: &wait } };
                 // SAFETY: the barrier lives for the call.
-                unsafe { list.Barrier(&[group]) };
+                unsafe { super::older::barrier(list, &[group]) };
             };
             // SAFETY: a list of ours; what it names is kept by the job until the card is through.
             unsafe {

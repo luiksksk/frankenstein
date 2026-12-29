@@ -1210,7 +1210,7 @@ impl Views {
     /// The slot shows the texture of ours, through a view it has. A depth texture without twins has nothing for shaders to write.
     fn shows_own(&self, slot: u32, tex: &Tex, words: Option<&[u32; 10]>, unordered: bool) {
         let Some((view, part)) = tex.view(words, unordered) else { return };
-        match tex.viewed(unordered, part.plane) {
+        match tex.viewed_as(unordered, part.plane, view[0]) {
             Some(resource) => self.texture(slot, &resource, Some(&view), unordered),
             None => self.nothing(slot, unordered, words.map_or(4, |w| w[1].clamp(2, 10))),
         }
@@ -1794,6 +1794,7 @@ impl Hears for Views {
         if drawn {
             self.textures.make_room();
             self.textures.made_at(address, object);
+            super::rows_asked::forget(object);
         }
         if !files::is_handle(address) {
             self.files.memory_written(address);
@@ -1810,6 +1811,7 @@ impl Hears for Views {
     fn gone(&self, object: usize, address: u64, _: bool) {
         self.unborn().remove(&object);
         self.seen_in().remove(&object);
+        super::rows_asked::forget(object);
         self.textures.let_go(object, address);
         if files::is_handle(address) {
             self.files.object_gone(address);

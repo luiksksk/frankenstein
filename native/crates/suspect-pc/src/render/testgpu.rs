@@ -47,8 +47,19 @@ impl Gpu {
                 }
             }
             let mut device: Option<ID3D12Device> = None;
-            D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_1, &mut device).ok()?;
+            // (`SUSPECT_TEST_CARD`: a part of the name of another card of this PC, as the one inside an AMD processor.)
+            match std::env::var("SUSPECT_TEST_CARD") {
+                Ok(name) => {
+                    use windows::Win32::Graphics::Dxgi::*;
+                    let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+                    let named = |a: &IDXGIAdapter1| a.GetDesc1().is_ok_and(|d| String::from_utf16_lossy(&d.Description).to_lowercase().contains(&name.to_lowercase()));
+                    let card = (0..).map_while(|i| factory.EnumAdapters1(i).ok()).find(named).expect("a card of that name");
+                    D3D12CreateDevice(&card, windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0, &mut device).ok()?;
+                }
+                Err(_) => D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_1, &mut device).ok()?,
+            }
             let device = device?;
+            super::older::look(&device);
             super::cvv::tried(&device);
             let queue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() }).ok()?;
             Some(Gpu { device, queue })

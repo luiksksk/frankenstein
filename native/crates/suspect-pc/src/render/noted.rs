@@ -607,7 +607,16 @@ impl ID3D12GraphicsCommandList_Impl for Noted_Impl {
         self.of.note(raw(&state), |l, state| unsafe { l.SetPipelineState(object::<ID3D12PipelineState>(&state)) });
     }
     fn ResourceBarrier(&self, count: u32, all: *const D3D12_RESOURCE_BARRIER) {
-        unsafe { self.of.now().ResourceBarrier(slice(all, count)) }
+        const WORDS: usize = size_of::<D3D12_RESOURCE_BARRIER>() / 8;
+        let kept = WORDS * 8 * count as usize;
+        let note = (!self.of.closed.load(Relaxed) && count != 0 && !all.is_null()).then(|| self.of.tape.long::<(u32, usize)>(kept)).flatten();
+        let Some(mut note) = note else { return unsafe { self.of.now().ResourceBarrier(slice(all, count)) } };
+        // (What they name is only lent, here as in the call.)
+        let there = note.keep(all.cast::<u64>(), WORDS as u32 * count) as usize;
+        fn put(l: &ID3D12GraphicsCommandList7, (count, all): (u32, usize)) {
+            unsafe { l.ResourceBarrier(slice(all as *const D3D12_RESOURCE_BARRIER, count)) }
+        }
+        self.of.finish(note, (count, there), put, kept);
     }
     fn ExecuteBundle(&self, list: Ref<ID3D12GraphicsCommandList>) {
         unsafe { self.of.now().ExecuteBundle(list.as_ref()) }

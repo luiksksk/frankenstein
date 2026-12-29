@@ -42,11 +42,11 @@ impl Bench {
         // SAFETY: a fresh list of ours; a buffer that lives as long as the test. (By way of a third place: a buffer is not copied onto itself.)
         unsafe {
             let between = own_buffer(&self.gpu.device, 256).unwrap();
-            o.list.Barrier(&group);
+            super::super::older::barrier(&o.list, &group);
             o.list.CopyBufferRegion(&between, 0, &self.places, 4 * from, 4);
-            o.list.Barrier(&group);
+            super::super::older::barrier(&o.list, &group);
             o.list.CopyBufferRegion(&self.places, 4 * to, &between, 0, 4);
-            o.list.Barrier(&group);
+            super::super::older::barrier(&o.list, &group);
             o.list.Close().unwrap();
             // (It goes when the process does.)
             std::mem::forget(between);

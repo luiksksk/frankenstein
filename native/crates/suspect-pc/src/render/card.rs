@@ -25,7 +25,12 @@ struct Can {
     tiles: i32,
     mesh: i32,
     rays: i32,
+    /// Without: [`super::older`].
     barriers: bool,
+    /// It draws what a triangle only touches (conservative rasterization). The RX 400 and 500 do not.
+    touched: bool,
+    /// It keeps pixels that write one place in order (rasterizer ordered views). The same cards do not.
+    ordered: bool,
     in_place: bool,
 }
 
@@ -96,6 +101,8 @@ impl Can {
                 mesh: asked::<D3D12_FEATURE_DATA_D3D12_OPTIONS7>(device, D3D12_FEATURE_D3D12_OPTIONS7).MeshShaderTier.0,
                 rays: asked::<D3D12_FEATURE_DATA_D3D12_OPTIONS5>(device, D3D12_FEATURE_D3D12_OPTIONS5).RaytracingTier.0,
                 barriers: asked::<D3D12_FEATURE_DATA_D3D12_OPTIONS12>(device, D3D12_FEATURE_D3D12_OPTIONS12).EnhancedBarriersSupported.as_bool(),
+                touched: plain.ConservativeRasterizationTier.0 > 0,
+                ordered: plain.ROVsSupported.as_bool(),
                 in_place: cvv::there(device, vendor),
             }
         }
@@ -107,7 +114,6 @@ impl Can {
             (self.model >= D3D_SHADER_MODEL_6_6.0, "programs of shader model 6.6"),
             (self.binding >= D3D12_RESOURCE_BINDING_TIER_3.0, "room for a million views at once (resource binding tier 3)"),
             (self.tiles >= D3D12_TILED_RESOURCES_TIER_2.0, "memory filled in piece by piece (tiled resources tier 2)"),
-            (self.barriers, "enhanced barriers"),
         ]
         .into_iter()
         .filter(|(can, _)| !can)
@@ -120,6 +126,14 @@ impl Can {
 pub(super) fn has_mesh_shaders(device: &ID3D12Device) -> bool {
     // SAFETY: a plain query with the structure it is for.
     unsafe { asked::<D3D12_FEATURE_DATA_D3D12_OPTIONS7>(device, D3D12_FEATURE_D3D12_OPTIONS7) }.MeshShaderTier.0 >= D3D12_MESH_SHADER_TIER_1.0
+}
+
+/// The card that draws has no conservative rasterization: a pipeline that asks for it is refused there.
+static TOUCHES_NOTHING: AtomicBool = AtomicBool::new(false);
+
+/// Whether a pipeline may ask for conservative rasterization on the card that draws. (`true` while there is none.)
+pub(super) fn draws_what_is_touched() -> bool {
+    !TOUCHES_NOTHING.load(Relaxed)
 }
 
 /// Whether the device is there, in words for the log: who failed first is told by it, for behind a card that is gone every call fails.
@@ -260,6 +274,8 @@ fn cards() -> Result<Vec<(IDXGIAdapter1, DXGI_ADAPTER_DESC1)>, String> {
 static CHOSEN: AtomicUsize = AtomicUsize::new(0);
 /// The same for another process that is to use the same one.
 pub(super) const CHOSEN_BY: &str = "SUSPECT_NATIVE_ADAPTER";
+/// A part of the name of the card that is to draw, before all other choices.
+const NAMED_BY: &str = "SUSPECT_NATIVE_CARD";
 
 pub(super) fn choose(which: Option<usize>) {
     CHOSEN.store(which.unwrap_or(0), Relaxed);
@@ -295,6 +311,14 @@ pub(super) fn names() -> Vec<String> {
 /// The cards in the order they are tried: the chosen one first.
 fn in_turn() -> Result<Vec<(IDXGIAdapter1, DXGI_ADAPTER_DESC1)>, String> {
     let mut all = cards()?;
+    // (By a part of its name, to try one that the list for players leaves out: one inside a processor.)
+    if let Some(name) = std::env::var(NAMED_BY).ok().map(|name| name.trim().to_lowercase()).filter(|name| !name.is_empty()) {
+        match all.iter().position(|(_, said)| name_of(said).to_lowercase().contains(&name)) {
+            Some(i) => all[..=i].rotate_right(1),
+            None => tracing::warn!("PC renderer: no card of this PC has \"{name}\" in its name ({NAMED_BY}): Windows' choice draws"),
+        }
+        return Ok(all);
+    }
     // (The process that compiles has no settings: it is told.)
     let told = || std::env::var(CHOSEN_BY).ok()?.trim().trim_start_matches('#').parse().ok();
     let which = Some(CHOSEN.load(Relaxed)).filter(|&n| n > 0).or_else(told);
@@ -434,6 +458,14 @@ pub(super) fn make() -> Result<(), String> {
                 cvv::advice(said.VendorId)
             );
         }
+        super::older::drawn_with(can.barriers);
+        TOUCHES_NOTHING.store(!can.touched, Relaxed);
+        if super::older::on() {
+            tracing::info!("PC renderer: {name} is told what to wait for in the older words (SUSPECT_NATIVE_OLDER_BARRIERS): its driver has no enhanced barriers");
+        }
+        if !can.touched || !can.ordered {
+            tracing::info!("PC renderer: {name} has no conservative rasterization or no ordered views: what asks for one is drawn without");
+        }
         hear(&device);
         // (What the game's heaps are made of is opened from here on, before the game has it.)
         crate::system::pieces::open_with(&device)?;
@@ -470,10 +502,12 @@ mod tests {
 
     #[test]
     fn a_card_that_is_not_enough_is_told_all_it_lacks() {
-        assert_eq!(Can::default().lacks().len(), 4);
-        let enough = Can { model: 0x66, binding: 3, tiles: 2, mesh: 10, rays: 11, barriers: true, in_place: true };
+        assert_eq!(Can::default().lacks().len(), 3);
+        let enough = Can { model: 0x66, binding: 3, tiles: 2, mesh: 10, rays: 11, barriers: true, touched: true, ordered: true, in_place: true };
         assert_eq!(enough.lacks(), Vec::<&str>::new());
-        assert_eq!(Can { mesh: 0, barriers: false, ..enough }.lacks().iter().map(|l| &l[..6]).collect::<Vec<_>>(), ["enhanc"]);
+        // (An RX 580: nothing of it is asked for.)
+        assert!(Can { mesh: 0, rays: 0, barriers: false, touched: false, ordered: false, ..enough }.lacks().is_empty());
+        assert_eq!(Can { mesh: 0, tiles: 1, ..enough }.lacks().iter().map(|l| &l[..6]).collect::<Vec<_>>(), ["memory"]);
         assert!([0, 10].iter().all(|&rays| Can { rays, ..enough }.lacks().is_empty()), "with ray tracing off");
         assert!(Can { in_place: false, ..enough }.lacks().is_empty(), "what the processor writes goes by copies there");
     }

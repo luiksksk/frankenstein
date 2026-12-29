@@ -16,6 +16,7 @@ blake3.workspace = true
 suspect-coop.workspace = true
 suspect-mp.workspace = true
 suspect-shader.workspace = true
+suspect-sooner.workspace = true
 suspect-input.workspace = true
 suspect-sound.workspace = true
 suspect-core.workspace = true

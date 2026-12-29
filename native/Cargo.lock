@@ -395,6 +395,7 @@ dependencies = [
  "suspect-mp",
  "suspect-pe",
  "suspect-shader",
+ "suspect-sooner",
  "suspect-sound",
  "tracing",
  "windows",
@@ -421,6 +422,10 @@ dependencies = [
  "windows-sys",
  "zlib-rs",
 ]
+
+[[package]]
+name = "suspect-sooner"
+version = "0.1.0"
 
 [[package]]
 name = "suspect-sound"

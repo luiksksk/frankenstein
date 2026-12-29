@@ -372,7 +372,7 @@ pub(super) fn barrier(list: &ID3D12GraphicsCommandList7) {
         Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: all.as_ptr() },
     };
     // SAFETY: a list of the caller's; the barriers live for the call.
-    unsafe { list.Barrier(&[group]) };
+    unsafe { super::older::barrier(list, &[group]) };
 }
 
 /// The API's description of a build's inputs. (`descriptions` has to live as long as it is used.)

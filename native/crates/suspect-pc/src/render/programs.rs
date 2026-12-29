@@ -41,6 +41,8 @@ pub(crate) struct Program {
     pub(crate) role: Option<super::recorder::estimate::Role>,
     /// Each of its draws waits for the one before it ([`in_turn`]).
     pub(crate) in_turn: bool,
+    /// Its dispatches are held to what a card may be given ([`super::runaway`]).
+    pub(crate) bounded: bool,
 }
 
 /// The mesh program of the plants a car throws up in a field.
@@ -194,7 +196,7 @@ impl Programs {
                 let (samples, sample_mask) = of.graphics.as_ref().map_or((1, 1), |g| (g.samples.Count.max(1), g.sample_mask));
                 self.counts.objects.fetch_add(1, Relaxed);
                 let light = light::part_of(&of);
-                Some(Arc::new(Program { light, role: super::recorder::estimate::role_of(&of), in_turn: in_turn(&of), of, words: words.clone(), whole, front, quad: OnceLock::new(), raw, samples, sample_mask }))
+                Some(Arc::new(Program { light, role: super::recorder::estimate::role_of(&of), bounded: super::runaway::bounds(of.compute), in_turn: in_turn(&of), of, words: words.clone(), whole, front, quad: OnceLock::new(), raw, samples, sample_mask }))
             }
             Err(why) => {
                 self.counts.unknown.fetch_add(1, Relaxed);

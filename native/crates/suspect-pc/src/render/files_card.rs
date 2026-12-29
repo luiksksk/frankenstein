@@ -330,15 +330,12 @@ impl Tex {
             return Err(format!("{:?}: no texture of a card's", self.desc));
         }
         let (heap, place) = self.card.take(kind, info.SizeInBytes, &self.me)?;
-        let mut made: Option<ID3D12Resource> = None;
-        let casts = (!self.casts.is_empty()).then_some(&self.casts[..]);
         // SAFETY: a stretch of a heap of ours that nobody else has; the description and the list live for the call.
-        let created = unsafe { device.CreatePlacedResource2(&heap, place.at, &desc, D3D12_BARRIER_LAYOUT_COMMON, None, casts, &mut made) };
-        match (created, made) {
-            (Ok(()), Some(resource)) => Ok(Made { card: self.card.clone(), resource, place }),
-            (created, _) => {
+        match unsafe { super::older::placed(device, &heap, place.at, &desc, &self.casts) } {
+            Ok(Some(resource)) => Ok(Made { card: self.card.clone(), resource, place }),
+            created => {
                 self.card.give(place);
-                Err(format!("{:?}: {created:?}", self.desc))
+                Err(format!("{:?}: {:?}", self.desc, created.err()))
             }
         }
     }
@@ -383,6 +380,9 @@ impl Tex {
             f => f,
         };
         w[0] = (!typeless(asked) && family(asked) == family(own)).then_some(asked)?;
+        if !self.casts.is_empty() {
+            super::older::alpha_alone(&mut w, true);
+        }
         let (first, count) = (w[4], w[5]);
         let begin = first.max(self.held).saturating_sub(self.base).min(self.levels - 1);
         if count != u32::MAX {
@@ -889,7 +889,7 @@ impl Card {
         let (mut parts, mut done) = (Vec::with_capacity(pieces.len()), Vec::with_capacity(pieces.len()));
         for ((&(level, slice), (from, r)), ok) in pieces.iter().zip(&rows).zip(laid) {
             if ok && let Some(part) = to.part(level, slice) {
-                parts.push((part, r.footprint(to.desc.Format, at + from)));
+                parts.push((part, r.footprint(super::older::of_rows(to.desc.Format), at + from)));
                 done.push((level, slice));
             }
         }
@@ -902,7 +902,7 @@ impl Card {
         let (chunk, at) = self.room(most, false).map_err(|why| self.failed(&why)).ok()?;
         // SAFETY: as in `lay`.
         unsafe { std::ptr::write_bytes((chunk.cpu + at as usize) as *mut u8, 0, most as usize) };
-        let part = |&(level, slice): &(u32, u32)| Some((to.part(level, slice)?, Rows::of(layout, level, PITCH).footprint(to.desc.Format, at)));
+        let part = |&(level, slice): &(u32, u32)| Some((to.part(level, slice)?, Rows::of(layout, level, PITCH).footprint(super::older::of_rows(to.desc.Format), at)));
         Some(Upload { chunk, parts: pieces.iter().filter_map(part).collect(), bytes: most })
     }
 
@@ -1017,7 +1017,7 @@ impl Card {
                 let (_allocator, list) = self.list()?;
                 for slice in 0..slices {
                     let part = from.part(level, slice).ok_or("a level it does not have")?;
-                    let rows = r.footprint(from.desc.Format, step * u64::from(slice));
+                    let rows = r.footprint(super::older::of_rows(from.desc.Format), step * u64::from(slice));
                     list.CopyTextureRegion(&of_rows(&to, rows), 0, 0, 0, &of_part(texture, part), None);
                 }
                 list.Close().map_err(err("a list that reads"))?;
@@ -1115,6 +1115,7 @@ fn fill(card: &Card, list: &ID3D12GraphicsCommandList7, jobs: &[Job], held: &mut
     let c = &card.counts;
     for job in jobs {
         let Some(into) = job.into.there() else { continue };
+        let mut written = Vec::new();
         // SAFETY: the list names textures and buffers the jobs and `held` hold, which are kept until it has run.
         unsafe {
             if let Some((old, parts)) = &job.kept
@@ -1127,11 +1128,14 @@ fn fill(card: &Card, list: &ID3D12GraphicsCommandList7, jobs: &[Job], held: &mut
                     AccessBefore: D3D12_BARRIER_ACCESS_COPY_DEST,
                     AccessAfter: D3D12_BARRIER_ACCESS_COPY_SOURCE,
                 }];
-                list.Barrier(&[D3D12_BARRIER_GROUP {
-                    Type: D3D12_BARRIER_TYPE_GLOBAL,
-                    NumBarriers: 1,
-                    Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: b.as_ptr() },
-                }]);
+                if !super::older::on() {
+                    list.Barrier(&[D3D12_BARRIER_GROUP {
+                        Type: D3D12_BARRIER_TYPE_GLOBAL,
+                        NumBarriers: 1,
+                        Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: b.as_ptr() },
+                    }]);
+                }
+                written.extend(parts.iter().map(|&(_, to)| to));
                 for &(from, to) in parts {
                     list.CopyTextureRegion(&of_part(&into.resource, to), 0, 0, 0, &of_part(&old.resource, from), None);
                 }
@@ -1139,11 +1143,17 @@ fn fill(card: &Card, list: &ID3D12GraphicsCommandList7, jobs: &[Job], held: &mut
                 held.push(old);
             }
             for u in &job.uploads {
+                written.extend(u.parts.iter().map(|&(part, _)| part));
                 for (part, rows) in &u.parts {
                     list.CopyTextureRegion(&of_part(&into.resource, *part), 0, 0, 0, &of_rows(&u.chunk.resource, *rows), None);
                 }
                 c.parts.fetch_add(u.parts.len() as u64, Relaxed);
                 c.uploaded.fetch_add(u.bytes, Relaxed);
+            }
+            if super::older::on() {
+                written.sort_unstable();
+                written.dedup();
+                super::older::copied(list, &into.resource, &written);
             }
             job.into.filled.store(true, Relaxed);
         }
@@ -1419,6 +1429,33 @@ mod tests {
         // (Four of the older ones were asked for the two levels they do not have.)
         assert_eq!((gpu.complaints(), card.counts.failed.load(Relaxed)), (Vec::new(), 4 * 2), "{:?}", lock(&card.failures));
         println!("{:?}", card.budget());
+    }
+
+    /// Every format takes the rows of a file and those of an older texture. (A8 without a kind is of another family to the card than its own rows: the whole
+    /// list was refused, with all that was in it.)
+    #[test]
+    fn textures_of_every_format_are_filled() {
+        let Some(gpu) = Gpu::get() else { return };
+        for format in [2, 10, 11, 16, 24, 26, 28, 29, 34, 35, 41, 49, 54, 56, 61, 62, 65, 67, 71, 72, 74, 77, 80, 81, 83, 84, 87, 95, 96, 98, 99] {
+            let card = Card::new(&gpu.device).expect("a card");
+            let mut worker = Worker::default();
+            let k = described(3, 128, 128, 1, 6, format);
+            let Some(l) = tiles::layout(&k) else { continue };
+            let (tiled, painted) = painted(&l, format);
+            let read = Read { bytes: &tiled, offset: 0, image: &l, shift: 0 };
+            let (old, new) = (Tex::new(&card, &k, &l, 2), Tex::new(&card, &k, &l, 0));
+            let upload = card.lay(&old, &read, &read.pieces((2, 6)).0).expect("room").0;
+            card.send(Job { handle: 1, into: old.clone(), uploads: vec![upload], kept: None, since: Instant::now() });
+            let kept: Vec<(u32, u32)> = (2..6).filter_map(|m| Card::common(&old, &new, m, 0)).collect();
+            let upload = card.lay(&new, &read, &read.pieces((0, 2)).0).expect("room").0;
+            card.send(Job { handle: 2, into: new.clone(), uploads: vec![upload], kept: Some((old, kept)), since: Instant::now() });
+            settle(&card, &mut worker);
+            assert!(lock(&card.failures).is_empty(), "{format}: {:?}", lock(&card.failures));
+            for level in 0..6 {
+                assert_eq!(card.read(&new, &l, level).as_ref(), Some(&painted[&(level, 0)]), "level {level} of format {format}");
+            }
+        }
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
     }
 
     /// While the card is behind, what comes waits for the next list and goes in it together; the order stays, and nothing is lost.

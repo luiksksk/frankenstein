@@ -3151,6 +3151,43 @@ pub(super) fn reads_quad_behind_a_kill(p: &Program) -> bool {
     false
 }
 
+/// The host's waves have 64 lanes and no fewer (AMD's cards before the RX 5000): it refuses a compute program that requires 32. See
+/// [`super::bitcode::opt`]'s `halves`.
+static HOST_WAVES_OF_64_ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(test)]
+thread_local! {
+    /// The same for this thread's programs, whatever [`set_host_waves_of_64_alone`] said.
+    pub(super) static TEST_WAVES_OF_64_ALONE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// See [`HOST_WAVES_OF_64_ALONE`].
+pub fn set_host_waves_of_64_alone(alone: bool) {
+    HOST_WAVES_OF_64_ALONE.store(alone, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`HOST_WAVES_OF_64_ALONE`].
+pub fn host_has_waves_of_64_alone() -> bool {
+    #[cfg(test)]
+    if let Some(alone) = TEST_WAVES_OF_64_ALONE.get() {
+        return alone;
+    }
+    HOST_WAVES_OF_64_ALONE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The host has no rasterizer ordered views: a program that declares one is refused (an RX 580).
+static HOST_WITHOUT_ORDER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether views may be declared rasterizer ordered. Without it pixels that write one place at the same time do so in any order.
+pub fn set_host_ordered_views(there: bool) {
+    HOST_WITHOUT_ORDER.store(!there, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`set_host_ordered_views`].
+pub fn host_ordered_views() -> bool {
+    !HOST_WITHOUT_ORDER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Whether the host's widest wave has 64 lanes (AMD): a console wave64 program then runs one
 /// console wave to one host wave, and none of the forms for two host waves apply.
 pub fn host_uses_wave64() -> bool {
@@ -3430,7 +3467,7 @@ impl<'a> Lower<'a> {
         if !quad_mask && super::early_depth_on() && early_depth(&x.native.io, &x.outputs) {
             s.flags |= flags::EARLY_DEPTH;
         }
-        s.ordered_views = super::by_hash::current_lowering().ordered_views;
+        s.ordered_views = super::by_hash::current_lowering().ordered_views && host_ordered_views();
         let insts = || p.blocks.iter().flat_map(|b| &b.insts);
         if super::radeon().is_some() && x.native.stage == HwStage::Cs {
             let memory = |i: &Inst| matches!(i.fields, Fields::Image { .. } | Fields::Buffer { .. });

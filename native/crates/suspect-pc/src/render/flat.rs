@@ -314,5 +314,5 @@ unsafe fn waits(list: &ID3D12GraphicsCommandList7, all: &[[i32; 4]]) {
         .collect();
     let group = D3D12_BARRIER_GROUP { Type: D3D12_BARRIER_TYPE_GLOBAL, NumBarriers: all.len() as u32, Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: all.as_ptr() } };
     // SAFETY: the caller's; the barriers live for the call.
-    unsafe { list.Barrier(&[group]) };
+    unsafe { super::older::barrier(list, &[group]) };
 }

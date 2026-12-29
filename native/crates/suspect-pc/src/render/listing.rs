@@ -48,7 +48,7 @@ pub(super) struct Listing {
     lines: Vec<Line>,
     used: u32,
     /// The queries, where their answers go, and how many were asked.
-    queries: ID3D12QueryHeap,
+    queries: Option<ID3D12QueryHeap>,
     answers: ID3D12Resource,
     asked: u32,
     /// What measures textures: the program, a heap for their views, what it writes and the copy the processor reads.
@@ -189,9 +189,9 @@ pub(super) unsafe fn keep(list: &ID3D12GraphicsCommandList7, device: &ID3D12Devi
             let group = D3D12_BARRIER_GROUP { Type: D3D12_BARRIER_TYPE_GLOBAL, NumBarriers: 1, Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: &all } };
             // SAFETY: the caller's list and buffer; the barrier lives for the calls; the copy is kept until the card is through ([`end`]).
             unsafe {
-                list.Barrier(&[group]);
+                super::older::barrier(list, &[group]);
                 list.CopyBufferRegion(&to, 0, from, at, bytes);
-                list.Barrier(&[group]);
+                super::older::barrier(list, &[group]);
             }
             l.kept.push((end, to, bytes));
         }
@@ -227,11 +227,11 @@ pub(super) fn file(t: &FileTexture) -> String {
 
 /// From now on it is written down.
 pub(super) fn begin(device: &ID3D12Device, programs: &Programs) -> Result<(), String> {
+    // (Without mesh shaders a card has none of them: its draws are written down uncounted.)
     let desc = D3D12_QUERY_HEAP_DESC { Type: D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS1, Count: COUNTED, NodeMask: 0 };
     let mut queries: Option<ID3D12QueryHeap> = None;
     // SAFETY: a plain creation.
-    unsafe { device.CreateQueryHeap(&desc, &mut queries) }.map_err(err("queries for a frame's list"))?;
-    let queries = queries.ok_or("no queries for a frame's list")?;
+    let _ = unsafe { device.CreateQueryHeap(&desc, &mut queries) };
     let desc = D3D12_DESCRIPTOR_HEAP_DESC {
         Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
         NumDescriptors: MEASURED,
@@ -280,19 +280,20 @@ pub(super) fn end() -> Option<Listing> {
 pub(super) unsafe fn count(list: &ID3D12GraphicsCommandList7) -> Option<u32> {
     let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
     let l = now.as_mut().filter(|l| l.asked < COUNTED)?;
+    let queries = l.queries.clone()?;
     let n = l.asked;
     l.asked += 1;
     // SAFETY: the caller's list; each query is asked once.
-    unsafe { list.BeginQuery(&l.queries, D3D12_QUERY_TYPE_PIPELINE_STATISTICS1, n) };
+    unsafe { list.BeginQuery(&queries, D3D12_QUERY_TYPE_PIPELINE_STATISTICS1, n) };
     Some(n)
 }
 
 /// # Safety
 /// The list of [`count`], which gave `n`.
 pub(super) unsafe fn counted(list: &ID3D12GraphicsCommandList7, n: u32) {
-    if let Some(l) = NOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+    if let Some(queries) = NOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|l| l.queries.as_ref()) {
         // SAFETY: the caller's.
-        unsafe { list.EndQuery(&l.queries, D3D12_QUERY_TYPE_PIPELINE_STATISTICS1, n) };
+        unsafe { list.EndQuery(queries, D3D12_QUERY_TYPE_PIPELINE_STATISTICS1, n) };
     }
 }
 
@@ -349,9 +350,9 @@ pub(super) unsafe fn say(
         let group = D3D12_BARRIER_GROUP { Type: D3D12_BARRIER_TYPE_GLOBAL, NumBarriers: 1, Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: &all } };
         // SAFETY: the caller's list; the barrier lives for the calls; the buffer is kept until the card is through ([`end`]).
         unsafe {
-            list.Barrier(&[group]);
+            super::older::barrier(list, &[group]);
             list.CopyBufferRegion(&l.back, EACH * u64::from(place), buffer, at, BYTES[kind]);
-            list.Barrier(&[group]);
+            super::older::barrier(list, &[group]);
         }
         (kind, place)
     });
@@ -408,11 +409,13 @@ impl Listing {
                 AccessAfter: D3D12_BARRIER_ACCESS_COMMON,
             };
             let group = D3D12_BARRIER_GROUP { Type: D3D12_BARRIER_TYPE_GLOBAL, NumBarriers: 1, Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: &all } };
-            list.Barrier(&[group]);
+            super::older::barrier(list, &[group]);
         }
-        if self.asked != 0 {
+        if self.asked != 0
+            && let Some(queries) = &self.queries
+        {
             // SAFETY: the caller's; both live until the card is through ([`Self::text`]).
-            unsafe { list.ResolveQueryData(&self.queries, D3D12_QUERY_TYPE_PIPELINE_STATISTICS1, 0, self.asked, &self.answers, 0) };
+            unsafe { list.ResolveQueryData(queries, D3D12_QUERY_TYPE_PIPELINE_STATISTICS1, 0, self.asked, &self.answers, 0) };
         }
         // SAFETY: as above.
         unsafe { list.CopyBufferRegion(&self.found[1], 0, &self.found[0], 0, RANGE * u64::from(MEASURED)) };

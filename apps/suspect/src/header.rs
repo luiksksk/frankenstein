@@ -156,6 +156,12 @@ fn lines(build: &str, commit: &str, exe: Option<(u64, [u8; 32])>, system: &Syste
     ]
 }
 
+/// Of the header what is about the PC: Windows, the processor and the memory.
+pub fn machine() -> [String; 3] {
+    let system = system();
+    [os_line(&system), cpu_line(&system), memory_line(&system)]
+}
+
 /// Says the header, and keeps the build's line for the summary of a run
 /// that crashes. `options` are `suspect-native run`'s own, in words.
 pub fn print(options: &str) {

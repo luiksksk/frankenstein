@@ -46,7 +46,7 @@ pub(super) fn turn(list: &ID3D12GraphicsCommandList7, texture: &ID3D12Resource, 
     };
     let group = D3D12_BARRIER_GROUP { Type: D3D12_BARRIER_TYPE_TEXTURE, NumBarriers: 1, Anonymous: D3D12_BARRIER_GROUP_0 { pTextureBarriers: &barrier } };
     // SAFETY: an open list of ours; everything named is there for the call.
-    unsafe { list.Barrier(&[group]) };
+    unsafe { super::older::barrier(list, &[group]) };
 }
 
 /// The format a program reads or writes a texture in that was made in `format`: numbers as they are for one without a kind, depth as a number.
@@ -84,9 +84,8 @@ pub(super) fn texture(device: &ID3D12Device, [width, height]: [u32; 2], format: 
     };
     let properties = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
     let device: ID3D12Device10 = device.cast().map_err(err("the device is no ID3D12Device10"))?;
-    let mut made: Option<ID3D12Resource> = None;
     // SAFETY: a plain creation.
-    unsafe { device.CreateCommittedResource3(&properties, D3D12_HEAP_FLAG_NONE, &desc, D3D12_BARRIER_LAYOUT_COMMON, None, None, None, &mut made) }
+    let made = unsafe { super::older::committed(&device, &properties, &desc, &[]) }
         .map_err(err("a texture of ours"))?;
     made.ok_or_else(|| "no texture of ours".into())
 }

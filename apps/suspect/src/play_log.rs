@@ -68,7 +68,7 @@ fn new_log(logs: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// `YYYYMMDD-HHMMSS` (UTC) of `seconds` since 1970.
-fn stamp(seconds: u64) -> String {
+pub(crate) fn stamp(seconds: u64) -> String {
     let (days, rest) = (seconds / 86_400, seconds % 86_400);
     // Howard Hinnant's civil-from-days.
     let z = days as i64 + 719_468;
@@ -139,7 +139,9 @@ unsafe fn tee(file: std::fs::File) -> bool {
                 let chunk = &buf[..n];
                 {
                     let mut file = copy_to.lock().unwrap_or_else(|e| e.into_inner());
-                    let _ = file.write_all(&mask.next(&plain(chunk)));
+                    let text = plain(chunk);
+                    crate::start_log::heard(&text);
+                    let _ = file.write_all(&mask.next(&text));
                     let _ = file.flush();
                 }
                 if is_console {

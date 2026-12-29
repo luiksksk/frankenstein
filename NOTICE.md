@@ -23,6 +23,11 @@
 > - Whoever picks XeSS in the menu has Intel's files fetched from Intel's page while the game runs (`intel/xess.rs`, `apps/suspect/src/sdk_offer.rs`), and a generator or an upscaler that fails is tried again before it is given up (`render/generate.rs`, `intel/xess.rs`).
 > - What the launcher fetches of NVIDIA's, AMD's and Intel's is found by the game's program under this project's folder name (`SUSPECT_NATIVE_FETCHED`).
 > - The sign in the FPS counter, the menu and the windows is this project's (`dfont.rs`, `preload_ui.rs`).
+> - Cards without enhanced barriers (RX 400, RX 500, Vega) are no longer refused: the older barriers say the same for them (`render/older.rs`), pipelines do without conservative rasterization where the card has none, and their programs are translated for waves of 64 lanes (`render/card.rs`, `pipelines.rs`, `apps/suspect/src/native/card.rs`).
+> - On AMD's cards each queue maps memory for itself, because a mapping another queue asked for could be missing there (`render/mapper.rs`).
+> - The launcher writes a log from its first line on, beside the program (`apps/suspect/src/start_log.rs`), and starts without the Visual C++ runtime.
+> - From Mandy 2.2.4 (GPL-3.0-or-later): rows of textures that nobody reads are not carried (`render/rows_asked.rs`), fewer changes of layout (`render/layouts.rs`), functions of the game's done sooner (`crates/suspect-sooner`, `engine/sooner.rs`), and the driver's late compiles kept off the busy processors (`render/driver_aside.rs`, `driver.rs`).
+> - The screen's particles ask for no more groups than a card may be given (`render/runaway.rs`), after vodka-continued `2ceec4f` by samblian (GPL-3.0).
 > - For tests: a scene step that moves the player along a path, and a census of textures.
 >
 > What follows is Suspect Native's own notice, unchanged.

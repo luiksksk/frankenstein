@@ -39,8 +39,8 @@ these, never by nought.
 ## The card
 
 `card.rs`. A console has one graphics chip and its game never asks what that can do. A PC has any card, or several, so this is asked first: shader model
-6.6, a million views (binding tier 3), memory filled in piece by piece (tiled resources tier 2), mesh shaders and
-enhanced barriers. The first card that has all of it, in Windows' order for games, is the one; if there is none, the game does not start
+6.6, a million views (binding tier 3), memory filled in piece by piece (tiled resources) and mesh shaders. A card without mesh shaders or without
+enhanced barriers is not refused ("Older cards"). The first card that has all of it, in Windows' order for games, is the one; if there is none, the game does not start
 and the message says what each card lacks. Memory of the card's that the processor writes in place (resizable BAR) makes it faster, and is asked for too;
 without it what the processor writes goes to the card by copies ("Memory", "Without Resizable BAR"). Ray tracing out of ordinary programs (DXR 1.1) is asked
 for as well: without it the game runs with ray tracing off ("Light without rays"). `darner.exe` then makes programs in which every ray hits nothing
@@ -52,6 +52,20 @@ BAR shows. Those heaps then are what the renderer's memory for the processor is 
 
 The device and the queue for graphics are made here, before anything asks for one, with the debug layer (`SUSPECT_NATIVE_D3D12_DEBUG=1`) or the record of
 what the card is at (`SUSPECT_NATIVE_D3D12_DRED=1`) in front of it if they are wanted.
+
+### Older cards
+
+AMD's driver has no enhanced barriers on the RX 400, RX 500 and Vega. What the renderer says is put into the older words for them, one for one
+(`older.rs`; `SUSPECT_NATIVE_OLDER_BARRIERS=1` takes this way on any card, `0` never). Textures that are viewed in several formats have no format of
+their own there, and one that is written as whole numbers and read as shared exponents is two, one copied into the other (`layouts.rs`). Programs are
+translated for waves of 64 lanes, and pipelines do without conservative rasterization where the card has none. What they still lack: 337 pixel programs
+ask for barycentrics, which these cards and the RX 5000 do not have; their pipelines are not made, and what they would draw is missing.
+
+With AMD's own driver a mapping of memory counts for the queue it was asked of, and others may read nought there. So each queue maps for itself what it
+uses (`mapper.rs`; `SUSPECT_NATIVE_MAPS_EACH_QUEUE=1` or `0`: as if, on any card). Measured with a probe on the Radeon inside a 5600GT: 369 of 400
+writes were lost the other way, none this way.
+
+None of this was run on a real RX 400, RX 500 or on a card of the Vega kind of its own.
 
 ## The device
 

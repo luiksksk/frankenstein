@@ -13,6 +13,7 @@ use super::super::files::FileTexture;
 use super::super::files;
 use super::super::layouts::{Layout, Range};
 use super::super::resources::{self, What};
+use super::super::rows_asked;
 use super::super::textures::{Rows, Shape, Tex};
 use super::*;
 
@@ -381,7 +382,9 @@ impl Recorder {
         // (What the open list wrote counts too: this goes behind it.)
         let own = self.tracker.written();
         self.r.textures.wrote(own);
-        let written = self.r.textures.written();
+        let mut written = self.r.textures.written();
+        written.retain(|t| !rows_asked::leaves(t));
+        rows_asked::frame();
         // SAFETY: the caller's.
         if written.is_empty() || !unsafe { self.begin() } {
             return;
@@ -404,6 +407,9 @@ impl Recorder {
     pub(super) fn put_in_place(&self, list: &ID3D12GraphicsCommandList7, t: &Arc<Tex>) {
         // (One given up since it was written: nobody reads it there.)
         let Some(p) = t.in_place.as_ref().filter(|p| !p.given_up()) else { return };
+        if rows_asked::leaves(t) {
+            return;
+        }
         let shown = p.show(&self.r.space);
         // A buffer of the card's lay there until now, and lists that still run may read it. (That memory goes between two frames, so what an
         // asynchronous list wrote is not looked for again before the next frame's end either.) Not every texture is written each frame: one that was
@@ -554,7 +560,7 @@ impl Recorder {
             let rows = D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
                 Offset: at,
                 Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
-                    Format: DXGI_FORMAT(format as i32),
+                    Format: crate::render::older::of_rows(DXGI_FORMAT(format as i32)),
                     Width: width.next_multiple_of(block),
                     Height: (bottom - top).next_multiple_of(block),
                     Depth: layers,
@@ -731,7 +737,7 @@ impl Recorder {
             resource: buffer.clone(),
             rows: Some(D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
                 Offset: offset,
-                Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT(format as i32), Width: width, Height: height, Depth: depth, RowPitch: pitch },
+                Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: crate::render::older::of_rows(DXGI_FORMAT(format as i32)), Width: width, Height: height, Depth: depth, RowPitch: pitch },
             }),
             part: 0,
         })

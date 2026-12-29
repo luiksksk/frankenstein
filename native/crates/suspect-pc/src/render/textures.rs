@@ -90,6 +90,8 @@ impl Shape {
 /// or more later.)
 pub(crate) struct InPlace {
     pub(crate) rows: Rows,
+    /// The title's resource object ([`super::rows_asked`]).
+    pub(crate) object: usize,
     /// [`InPlace::NOT_YET`], [`InPlace::SHOWN`] or [`InPlace::GIVEN_UP`].
     stage: AtomicU8,
     /// Frames' ends at which the card still had memory of its own there.
@@ -150,6 +152,9 @@ pub(crate) struct Tex {
     /// The card's format, and those it may be viewed in besides.
     pub(crate) format: u32,
     pub(crate) casts: Vec<u32>,
+    /// On a card where a texture shows as formats of its own family alone ([`super::older`]): the same texels in the format of [`CASTS`] the title reads
+    /// it in, for shaders to read. It is copied whenever the texture comes home (`layouts.rs`).
+    pub(crate) other: Option<(u32, ID3D12Resource)>,
     /// Its flags on the card.
     pub(crate) flags: u32,
     pub(crate) planes: u32,
@@ -222,7 +227,8 @@ impl Tex {
     /// All that has memory of its own.
     fn memory(&self) -> Vec<ID3D12Resource> {
         let twins = self.twins();
-        std::iter::once(&self.resource).chain(twins.iter().flat_map(|t| t.of.iter().flatten())).cloned().collect()
+        let other = self.other.iter().map(|o| &o.1);
+        std::iter::once(&self.resource).chain(other).chain(twins.iter().flat_map(|t| t.of.iter().flatten())).cloned().collect()
     }
 
     /// What shaders write in its place, if that is there.
@@ -247,6 +253,14 @@ impl Tex {
     /// The texture a view for shaders is of, whose plane is `plane`. `None`: shaders are to write it, and what they write is not there yet.
     pub(crate) fn viewed(&self, unordered: bool, plane: u32) -> Option<ID3D12Resource> {
         if unordered && self.twinned { self.twins()?.of.get(plane as usize)?.clone() } else { Some(self.resource.clone()) }
+    }
+
+    /// The same for a view of the card's format `format`.
+    pub(crate) fn viewed_as(&self, unordered: bool, plane: u32, format: u32) -> Option<ID3D12Resource> {
+        match &self.other {
+            Some((f, other)) if !unordered && *f == format => Some(other.clone()),
+            _ => self.viewed(unordered, plane),
+        }
     }
 
     /// Whether it is what the title's description asks for. (The number of levels may be given as "all".)
@@ -279,16 +293,20 @@ impl Tex {
             });
         }
         if f == 0 {
-            f = self.format;
+            // (One made without a kind for its views' sake: the kind the title gave it.)
+            f = if typeless(self.format) { pc_format(self.title.format) } else { self.format };
         }
         if unordered && let Some(&(_, plain)) = SRGB.iter().find(|&&(s, _)| s == f) {
             f = plain;
         }
+        if unordered && self.other.as_ref().is_some_and(|o| o.0 == f) {
+            return None;
+        }
         if f == self.format && !typeless(f) || self.casts.contains(&f) {
             return Some(f);
         }
-        if STAND_INS.iter().any(|&(of, by)| of == f && by == self.format) {
-            return Some(self.format);
+        if let Some(&(_, by)) = STAND_INS.iter().find(|&&(of, by)| of == f && (by == self.format || typeless(self.format) && family(by) == self.format)) {
+            return Some(by);
         }
         // A typeless texture shows as any of its family.
         (typeless(self.format) && family(f) == self.format && f != self.format).then_some(f)
@@ -362,6 +380,9 @@ impl Tex {
             part.plane = 1;
         }
         w[0] = self.view_format(w[0], unordered, part.plane)?;
+        if !self.casts.is_empty() {
+            super::older::alpha_alone(&mut w, !unordered);
+        }
         if !self.depth() {
             return Some((w, part));
         }
@@ -457,6 +478,9 @@ impl Tex {
         } else {
             self.view_format(w[0], false, 0)?
         };
+        if !depth && !self.casts.is_empty() {
+            super::older::alpha_alone(&mut w, false);
+        }
         Some((w, part))
     }
 }
@@ -637,21 +661,9 @@ impl Textures {
     /// Memory of the card's for a texture, and the texture in it.
     fn create(&self, title: &Shape, format: u32, flags: u32, casts: &[u32]) -> windows::core::Result<Option<ID3D12Resource>> {
         let list: Vec<DXGI_FORMAT> = casts.iter().map(|&f| DXGI_FORMAT(f as i32)).collect();
-        let mut r: Option<ID3D12Resource> = None;
+        let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
         // SAFETY: a plain creation; the descriptions and the list live for the call.
-        unsafe {
-            self.cards.device.CreateCommittedResource3(
-                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
-                D3D12_HEAP_FLAG_NONE,
-                &Self::describe(title, format, flags),
-                D3D12_BARRIER_LAYOUT_COMMON,
-                None,
-                None,
-                if list.is_empty() { None } else { Some(&list) },
-                &mut r,
-            )?;
-        }
-        Ok(r)
+        unsafe { super::older::committed(&self.cards.device, &heap, &Self::describe(title, format, flags), &list) }
     }
 
     /// What such a texture takes on the card.
@@ -726,7 +738,8 @@ impl Textures {
         let (format, mut casts, flags) = self.plan(&title);
         let mut used = format;
         let mut made = self.create(&title, format, flags, &casts);
-        if !matches!(made, Ok(Some(_))) && !casts.is_empty() {
+        // (On a card with the older barriers it is made without a kind, and shows as all of its family; it goes by the kind it was meant to have.)
+        if !super::older::on() && !matches!(made, Ok(Some(_))) && !casts.is_empty() {
             // Typeless shows as all of its family; only what other families read is lost.
             casts.clear();
             used = family(format);
@@ -737,7 +750,15 @@ impl Textures {
             Ok(None) => return Err(format!("{title:?}: nothing came back")),
             Err(e) => return Err(format!("{title:?} as format {used}: {e}")),
         };
-        let bytes = self.takes(&title, used, flags);
+        let mut bytes = self.takes(&title, used, flags);
+        let mut other = None;
+        // (A view of another family takes the device down there: that is a texture of its own.)
+        let foreign = casts.iter().copied().find(|&c| super::older::on() && family(c) != family(used));
+        if let Some(format) = foreign {
+            let made = self.create(&title, format, 0, &[]).map_err(|e| format!("{title:?}, to be read as format {format}: {e}"))?;
+            other = Some((format, made.ok_or("nothing came back")?));
+            bytes += self.takes(&title, format, 0);
+        }
         let planes = if matches!(used, 19 | 44) { 2 } else { 1 };
         // (24-bit depth is copied to and from nothing else; the console has none.)
         let twinned = title.flags & (DEPTH | UNORDERED) == DEPTH | UNORDERED && matches!(used, 19 | 39 | 53) && title.samples == 1;
@@ -755,7 +776,7 @@ impl Textures {
         }
         let twins = Twinned { bytes: of_twins, ..Default::default() };
         let tex =
-            Tex { resource, id, title: Shape { mips, ..title }, format: used, casts, flags, planes, twinned, twins, bytes, in_place: None, laid: 0, used: stale::Used::now() };
+            Tex { resource, id, title: Shape { mips, ..title }, format: used, casts, other, flags, planes, twinned, twins, bytes, in_place: None, laid: 0, used: stale::Used::now() };
         if twinned && !twins_when_written() {
             let twins = self.make_twins(&tex)?;
             *tex.twins.there.write().unwrap_or_else(|e| e.into_inner()) = Some(twins);
@@ -780,7 +801,7 @@ impl Textures {
         // SAFETY: plain questions about a live texture.
         unsafe { self.cards.device.GetCopyableFootprints(&t.resource.GetDesc(), 0, 1, 0, Some(&mut at), Some(&mut rows), None, None) };
         let bytes = u64::from(at.Footprint.RowPitch) * u64::from(rows);
-        Some(InPlace { rows: Rows { address, bytes, footprint: at.Footprint }, stage: AtomicU8::new(InPlace::NOT_YET), waited: AtomicU8::new(0) })
+        Some(InPlace { rows: Rows { address, bytes, footprint: at.Footprint }, object, stage: AtomicU8::new(InPlace::NOT_YET), waited: AtomicU8::new(0) })
     }
 
     /// The texture of the title's object at `object`, if something was done with it already. (One of another object that had the address
@@ -898,6 +919,14 @@ impl Textures {
                 all.retain(|o| o.id != t.id);
                 all.push(t);
             }
+        }
+    }
+
+    /// One written in a frame before is to be read after all: before the others, which were written since.
+    pub(super) fn wrote_before(&self, t: Arc<Tex>) {
+        let mut all = self.wrote.lock().unwrap_or_else(|e| e.into_inner());
+        if all.iter().all(|o| o.id != t.id) {
+            all.insert(0, t);
         }
     }
 
@@ -1364,7 +1393,7 @@ mod tests {
                 assert!(Arc::ptr_eq(&t, &all.of(0x1000 + n, w).unwrap()), "{name}: made twice");
                 // A view of everything needs a format where the texture has none itself.
                 let typed = |w: &mut Option<[u32; 10]>, unordered: bool| {
-                    if typeless(t.format) && !t.depth() {
+                    if typeless(pc_format(t.title.format)) && !t.depth() {
                         let mut all = t.whole(unordered);
                         all[0] = 28;
                         *w = Some(all);
@@ -1378,7 +1407,8 @@ mod tests {
                     let mut asked = t.whole(false);
                     asked[0] = cast;
                     let (d, _) = t.view(Some(&asked), false).unwrap_or_else(|| panic!("{name}: no view as {cast}"));
-                    gpu.device.CreateShaderResourceView(&t.resource, Some(&as_desc::<D3D12_SHADER_RESOURCE_VIEW_DESC, 10>(&d)), views);
+                    let of = t.viewed_as(false, 0, d[0]).expect("what it is a view of");
+                    gpu.device.CreateShaderResourceView(&of, Some(&as_desc::<D3D12_SHADER_RESOURCE_VIEW_DESC, 10>(&d)), views);
                 }
                 if t.written() {
                     let mut asked = None;

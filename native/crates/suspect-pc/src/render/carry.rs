@@ -384,7 +384,7 @@ fn one_after_the_other(list: &ID3D12GraphicsCommandList7) {
         Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: all.as_ptr() },
     };
     // SAFETY: one barrier, which lives for the call.
-    unsafe { list.Barrier(&[group]) };
+    unsafe { super::older::barrier(list, &[group]) };
 }
 
 #[cfg(test)]

@@ -148,6 +148,7 @@ pub const DEFAULT: u32 = ALL & !MORE & !LICM & !GUARDS;
 
 mod both_words;
 mod guards;
+mod halves;
 mod lean;
 mod more;
 #[cfg(test)]

@@ -14,6 +14,9 @@ use windows::core::Interface;
 
 const CAN: &str = "card: ";
 const CANNOT: &str = "no card: ";
+const NAMED_BY: &str = "SUSPECT_NATIVE_CARD";
+/// What each card of the PC can do, for the log.
+const SEEN: &str = "seen: ";
 /// In the answer, of a card without memory the processor writes in place: the native program copies what the processor writes to it, which is slower.
 const BY_COPIES: &str = ", without Resizable BAR";
 /// It takes a second at most, but on a busy PC, or while a virus scanner looks at a new `suspect-native.exe`, it took more than 30.
@@ -65,6 +68,9 @@ fn once(cvv: bool) -> Result<Result<String>> {
     };
     let mut said = String::new();
     other.stdout.take().context("what the card said")?.read_to_string(&mut said)?;
+    for card in said.lines().filter_map(|line| line.strip_prefix(SEEN)) {
+        println!("card           {card}");
+    }
     read(&said).with_context(|| format!("the graphics card could not be asked ({ended})"))
 }
 
@@ -95,7 +101,17 @@ fn kind_of(maker: u32, number: u32, device: &ID3D12Device, rays: bool, mesh: boo
     // (Under Wine another compiler than the maker's takes the programs.)
     let own = !crate::sdk_offer::on_wine();
     let (rdna2, rdna3, intel) = (amd && suspect_pack::is_rdna2(number), amd && own && suspect_pack::is_rdna3(number), maker == 0x8086 && own);
-    suspect_pack::Card { nvidia: maker == 0x10de, amd, rdna2, rdna3, intel, lanes: if known { waves.WaveLaneCountMax } else { 32 }, rays, mesh }
+    // SAFETY: as above, each with the structure it is for.
+    let (plain, third) = unsafe {
+        let (mut plain, mut third) = (D3D12_FEATURE_DATA_D3D12_OPTIONS::default(), D3D12_FEATURE_DATA_D3D12_OPTIONS3::default());
+        let _ = device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, (&raw mut plain).cast(), size_of_val(&plain) as u32);
+        let _ = device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS3, (&raw mut third).cast(), size_of_val(&third) as u32);
+        (plain, third)
+    };
+    // (Only of AMD's is it asked: what the others get is the same either way, and their packs are there already.)
+    let wide = amd && known && waves.WaveLaneCountMin >= 64;
+    let (barycentrics, ordered) = (!amd || third.BarycentricsSupported.as_bool(), !amd || plain.ROVsSupported.as_bool());
+    suspect_pack::Card { nvidia: maker == 0x10de, amd, rdna2, rdna3, intel, lanes: if known { waves.WaveLaneCountMax } else { 32 }, rays, mesh, wide, barycentrics, ordered }
 }
 
 fn read(said: &str) -> Option<Result<String>> {
@@ -179,12 +195,32 @@ impl Can {
             (self.model >= D3D_SHADER_MODEL_6_6.0, "shader model 6.6"),
             (self.binding >= D3D12_RESOURCE_BINDING_TIER_3.0, "resource binding tier 3"),
             (self.tiles >= D3D12_TILED_RESOURCES_TIER_2.0, "tiled resources tier 2"),
-            (self.barriers, "enhanced barriers"),
         ]
         .into_iter()
         .filter_map(|(can, what)| (!can).then_some(what))
         .collect()
     }
+}
+
+/// One line about a card, for whoever reads the log of a start that failed.
+fn seen(name: &str, card: &IDXGIAdapter1, said: &DXGI_ADAPTER_DESC1, device: &ID3D12Device, can: Can) -> String {
+    // SAFETY: plain queries; a structure the device does not know stays at noughts.
+    let (driver, waves, third, plain) = unsafe {
+        let (mut waves, mut third, mut plain) =
+            (D3D12_FEATURE_DATA_D3D12_OPTIONS1::default(), D3D12_FEATURE_DATA_D3D12_OPTIONS3::default(), D3D12_FEATURE_DATA_D3D12_OPTIONS::default());
+        let _ = device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, (&raw mut waves).cast(), size_of_val(&waves) as u32);
+        let _ = device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS3, (&raw mut third).cast(), size_of_val(&third) as u32);
+        let _ = device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, (&raw mut plain).cast(), size_of_val(&plain) as u32);
+        (card.CheckInterfaceSupport(&IDXGIDevice::IID).unwrap_or(0) as u64, waves, third, plain)
+    };
+    let driver: Vec<_> = (0..4).rev().map(|i| (driver >> (16 * i) & 0xffff).to_string()).collect();
+    let has = |there: bool| if there { "yes" } else { "no" };
+    format!(
+        "{name} ({:04x}:{:04x}), driver {}, {} MB + {} MB shared; shader model {}.{}, waves {}-{}, binding tier {}, tiled tier {}, mesh shaders {}, ray tracing {}, enhanced barriers {}, barycentrics {}, ordered views {}, conservative raster {}, memory the processor writes {}",
+        said.VendorId, said.DeviceId, driver.join("."), said.DedicatedVideoMemory >> 20, said.SharedSystemMemory >> 20,
+        can.model >> 4, can.model & 15, waves.WaveLaneCountMin, waves.WaveLaneCountMax, can.binding, can.tiles, has(can.mesh > 0), has(can.traces()), has(can.barriers),
+        has(third.BarycentricsSupported.as_bool()), has(plain.ROVsSupported.as_bool()), plain.ConservativeRasterizationTier.0, has(can.in_place),
+    )
 }
 
 /// The first card that can do all of it, in the order the native program looks at them.
@@ -200,6 +236,11 @@ fn find() -> Result<String, String> {
                 continue;
             }
             let name = String::from_utf16_lossy(&said.Description).trim_end_matches('\0').trim().to_owned();
+            // (`SUSPECT_NATIVE_CARD`: a part of the name of the one that is to draw, as the native program reads it.)
+            if std::env::var(NAMED_BY).is_ok_and(|part| !name.to_lowercase().contains(&part.trim().to_lowercase())) {
+                refused.push(format!("{name} is not the one {NAMED_BY} names"));
+                continue;
+            }
             let mut device: Option<ID3D12Device> = None;
             let made = D3D12CreateDevice(&card, D3D_FEATURE_LEVEL_12_0, &mut device);
             let Some(device) = made.ok().and(device) else {
@@ -207,6 +248,7 @@ fn find() -> Result<String, String> {
                 continue;
             };
             let can = Can::of(&device);
+            println!("{SEEN}{}", seen(&name, &card, &said, &device, can));
             let lacks = can.lacks();
             if lacks.is_empty() {
                 let driver = card.CheckInterfaceSupport(&IDXGIDevice::IID).unwrap_or(0) as u64;
@@ -226,14 +268,16 @@ mod tests {
 
     #[test]
     fn a_card_is_told_all_it_lacks() {
-        assert_eq!(Can::default().lacks().len(), 4);
+        assert_eq!(Can::default().lacks().len(), 3);
         let enough = Can { model: 0x66, binding: 3, tiles: 2, mesh: 10, rays: 11, barriers: true, in_place: true };
         assert!(enough.lacks().is_empty());
         assert!(Can { mesh: 0, ..enough }.lacks().is_empty() && !Can { mesh: 0, ..enough }.meshes());
         // (With ray tracing off.)
         let without = [Can { rays: 10, ..enough }, Can { rays: 0, ..enough }];
         assert!(enough.traces() && without.iter().all(|c| c.lacks().is_empty() && !c.traces()));
-        assert_eq!(Can { model: 0x65, barriers: false, ..enough }.lacks().len(), 2);
+        // (An RX 580: no mesh shaders, no rays, and none of the newer barriers.)
+        assert!(Can { mesh: 0, rays: 0, barriers: false, ..enough }.lacks().is_empty());
+        assert_eq!(Can { model: 0x65, barriers: false, ..enough }.lacks().len(), 1);
         assert!(Can { in_place: false, ..enough }.lacks().is_empty(), "what the processor writes goes by copies there");
     }
 

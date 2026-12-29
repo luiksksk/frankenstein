@@ -445,6 +445,15 @@ impl Shader {
         }
     }
 
+    /// The waves the DXIL asks for. The program is made for the console's ([`Self::wave_size`]); a host with waves of 64 lanes alone gets the same
+    /// with its waves told apart by halves (`bitcode/opt/halves.rs`), or in one of its waves where the group has no more than 32 threads.
+    fn host_wave(&self) -> Option<u32> {
+        match self.wave_size {
+            Some(32) if super::lower::host_has_waves_of_64_alone() => Some(64),
+            other => other,
+        }
+    }
+
     /// The thread group the DXIL declares: the console's, except that a
     /// compute shader requiring a wave size its group's width is not a
     /// multiple of (8x4 threads in waves of 32) declares the same threads
@@ -1147,7 +1156,15 @@ impl Shader {
             if self.pixel && super::radeon().is_some() {
                 self.m.views_of_the_first_lane(VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed));
             }
-            if super::lower::host_uses_wave64() && !wave32 {
+            // On a host with waves of 64 lanes alone two waves of 32 are one: where the program requires them, and in a mesh program that runs as a
+            // compute program, whose groups have up to four of the console's waves.
+            let narrow = super::lower::host_has_waves_of_64_alone() && (wave32 || self.flat && self.mesh.is_some());
+            if narrow && self.threads.is_some_and(|t| t.iter().product::<u32>() > 32) {
+                self.m.halve_waves().unwrap_or_else(|why| panic!("for waves of 64 lanes: {why}"));
+            } else if narrow {
+                self.m.waves_have_32_lanes();
+            }
+            if super::lower::host_uses_wave64() && !wave32 && !narrow {
                 self.m.look_at_both_ballot_words();
             }
             let used = self.m.usage();
@@ -1523,7 +1540,7 @@ impl Shader {
                 }
             }
         }
-        if let Some(n) = self.wave_size {
+        if let Some(n) = self.host_wave() {
             props.push(i32c(&mut self, 11));
             let n = Some(i32c(&mut self, n));
             props.push(self.m.md_node(vec![n]));
@@ -1627,7 +1644,7 @@ impl Shader {
             geometry: self.geometry.map(|g| g.max_vertices),
             bindings: &bindings,
             threads: self.host_threads().unwrap_or_default(),
-            wave_size: self.wave_size,
+            wave_size: self.host_wave(),
         });
         let hash = [0u8; 20];
         let psg1 = container::signature(&self.prims, false);

@@ -2198,7 +2198,8 @@ mod tests {
         // SAFETY: as above.
         assert!(unsafe { std::slice::from_raw_parts((own + 50_000) as *const u8, 70_000) } == &bytes[7..70_007], "the processor read something else");
         assert_eq!(space.arena.get().map(|b| b.on_card), Some(100 << 17), "the two heaps do not lie in a row");
-        // All of it to be read, or nothing: one kind of memory.
+        // All of it to be read, or nothing: one kind of memory. (The first goes before: there may not be low addresses for two.)
+        drop(space);
         for read in [0, len] {
             let space = Space::new(&gpu.device).expect("the space");
             let cpu = space.arena(address, len, 1 << 17, read).expect("the arena");

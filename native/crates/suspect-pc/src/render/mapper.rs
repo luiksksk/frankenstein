@@ -9,7 +9,12 @@
 //! thread that does nothing else ([`Mapper::work`]). Whoever submits lists does not stand still for that thread: a queue may wait for a value of the fence
 //! that nobody has asked for yet. So it only wakes the thread. (It did it itself before that, or stood behind the thread's calls. 7 of 100 long
 //! frames on players' PCs had more than 5 ms in handing lists over, which was that and the driver's own call.)
+//!
+//! On AMD's cards all that is wrong: their driver has a new mapping count for the queue that was asked, and another queue may go on seeing nothing there,
+//! though it waited. On a Vega 1 list in 7 read noughts the first time, and 9 of 10 copies to memory just mapped were lost for good; none was where each
+//! queue had asked for itself. So there each queue does, right before its own lists ([`Each`]).
 use std::cmp::Reverse;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -51,8 +56,89 @@ struct Pending {
     wanted: bool,
 }
 
+/// A call of a queue's that may not be through yet: its fence's value behind it, the first and the last batch in it, and the places it is about (buffer, tile, how many).
+struct Out {
+    value: u64,
+    from: u64,
+    to: u64,
+    places: Vec<(usize, u32, u32)>,
+}
+
+/// A queue that asks for itself.
+struct Asks {
+    queue: ID3D12CommandQueue,
+    fence: ID3D12Fence,
+    value: u64,
+    /// It has asked for all batches up to this one.
+    knows: u64,
+    out: VecDeque<Out>,
+}
+
+/// Where every queue asks for itself: what was asked for, batch by batch, until all queues know it.
+#[derive(Default)]
+struct Each {
+    log: VecDeque<(u64, Asked)>,
+    queues: Vec<Asks>,
+    /// The last batch some queue has asked for.
+    last: u64,
+}
+
+/// A queue that is so many batches behind is forgotten. (Should it come back it hears of what is left, and has nothing older at hand.)
+const BEHIND: u64 = 64;
+
+impl Each {
+    /// The last batch of which nothing is on its way any more, on no queue.
+    fn done(&mut self) -> u64 {
+        let mut done = self.last;
+        for q in &mut self.queues {
+            // SAFETY: a plain query.
+            let at = unsafe { q.fence.GetCompletedValue() };
+            while q.out.front().is_some_and(|o| o.value <= at) {
+                q.out.pop_front();
+            }
+            done = done.min(q.out.front().map_or(u64::MAX, |o| o.from - 1));
+        }
+        done
+    }
+
+    /// Which of `queue` this is, with those forgotten that are far behind.
+    fn of(&mut self, queue: &ID3D12CommandQueue) -> Result<usize, String> {
+        let last = self.last;
+        self.queues.retain(|q| q.queue == *queue || !q.out.is_empty() || q.knows + BEHIND >= last);
+        if let Some(i) = self.queues.iter().position(|q| q.queue == *queue) {
+            return Ok(i);
+        }
+        let mut device: Option<ID3D12Device> = None;
+        // SAFETY: plain creations.
+        let fence = unsafe {
+            queue.GetDevice(&mut device).map_err(err("a queue's device"))?;
+            device.ok_or("a queue without a device")?.CreateFence(0, D3D12_FENCE_FLAG_NONE).map_err(err("a queue's mapping fence"))?
+        };
+        let knows = self.log.front().map_or(last, |(batch, _)| batch - 1);
+        self.queues.push(Asks { queue: queue.clone(), fence, value: 0, knows, out: VecDeque::new() });
+        Ok(self.queues.len() - 1)
+    }
+}
+
+/// Whether a queue sees only what it asked for itself: with AMD's own driver. (`SUSPECT_NATIVE_MAPS_EACH_QUEUE=1` or `0`: as if, to try either.)
+fn each_for_itself(device: &ID3D12Device) -> bool {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory4};
+    match std::env::var("SUSPECT_NATIVE_MAPS_EACH_QUEUE").as_deref().map(str::trim) {
+        Ok("1") => return true,
+        Ok("0") => return false,
+        _ => {}
+    }
+    // SAFETY: plain queries.
+    let vendor = unsafe {
+        CreateDXGIFactory1::<IDXGIFactory4>().and_then(|f| f.EnumAdapterByLuid::<IDXGIAdapter1>(device.GetAdapterLuid())).and_then(|a| a.GetDesc1()).map(|d| d.VendorId)
+    };
+    vendor.is_ok_and(|v| v == 0x1002) && !crate::panels::on_wine()
+}
+
 /// See the module.
 pub(crate) struct Mapper {
+    /// Each queue asks for itself.
+    each: Option<Mutex<Each>>,
     queue: ID3D12CommandQueue,
     fence: ID3D12Fence,
     pending: Mutex<Pending>,
@@ -113,7 +199,12 @@ impl Mapper {
             let queue: ID3D12CommandQueue = device.CreateCommandQueue(&desc).map_err(err("the mapping queue"))?;
             (queue, device.CreateFence(0, D3D12_FENCE_FLAG_NONE).map_err(err("the mapping fence"))?)
         };
+        let each = each_for_itself(device).then(Mutex::default);
+        if each.is_some() {
+            tracing::info!("PC renderer: every queue puts the memory it uses behind the card's addresses itself, as AMD's driver wants it (SUSPECT_NATIVE_MAPS_EACH_QUEUE)");
+        }
         let made = Arc::new(Mapper {
+            each,
             queue,
             fence,
             pending: Mutex::new(Pending { rows: Vec::new(), value: 1, asleep: false, wanted: false }),
@@ -159,6 +250,9 @@ impl Mapper {
 
     /// Tells the queue of what it does not know yet.
     pub(super) fn tell(&self) -> Result<(), String> {
+        if let Some(each) = &self.each {
+            return self.tell_one(each, &self.queue);
+        }
         let _one = self.telling.lock().unwrap_or_else(|e| e.into_inner());
         let (asked, value) = {
             let mut p = self.pending();
@@ -172,7 +266,7 @@ impl Mapper {
         let heap = |a: &Asked| a.heap.as_ref().map_or(0, |h| h.as_raw() as usize);
         let rows: Vec<_> = asked.iter().map(|a| (a.buffer.as_raw() as usize, heap(a), a.row)).collect();
         for (n, rows) in calls(&rows) {
-            self.call(&asked[n].buffer, asked[n].heap.as_ref(), &rows);
+            self.call(&self.queue, &asked[n].buffer, asked[n].heap.as_ref(), &rows);
         }
         // SAFETY: our queue and fence.
         let done = unsafe { self.queue.Signal(&self.fence, value) }.map_err(err("the mapping's signal"));
@@ -180,7 +274,62 @@ impl Mapper {
         done
     }
 
-    fn call(&self, buffer: &ID3D12Resource, heap: Option<&ID3D12Heap>, rows: &[Row]) {
+    /// Tells `queue` of all it has not heard of yet, in its own order with its lists.
+    fn tell_one(&self, each: &Mutex<Each>, queue: &ID3D12CommandQueue) -> Result<(), String> {
+        let mut e = each.lock().unwrap_or_else(|e| e.into_inner());
+        {
+            let mut p = self.pending();
+            p.wanted = false;
+            if !p.rows.is_empty() {
+                let batch = p.value;
+                p.value += 1;
+                e.log.extend(p.rows.drain(..).map(|a| (batch, a)));
+                e.last = batch;
+            }
+        }
+        let e = &mut *e;
+        let i = e.of(queue)?;
+        let (from, last) = (e.queues[i].knows + 1, e.last);
+        if from > last {
+            return Ok(());
+        }
+        e.done();
+        let news = e.log.iter().skip_while(|(batch, _)| *batch < from).map(|(_, a)| a).collect::<Vec<_>>();
+        let heap = |a: &Asked| a.heap.as_ref().map_or(0, |h| h.as_raw() as usize);
+        let rows: Vec<_> = news.iter().map(|a| (a.buffer.as_raw() as usize, heap(a), a.row)).collect();
+        let places: Vec<_> = rows.iter().map(|(buffer, _, r)| (*buffer, r.to, r.tiles)).collect();
+        // Another queue may still be about to do what it was asked before, with places that were asked for again since. That comes first, or it would undo
+        // this. (Seldom: a place stays free for frames before somebody else gets it. Else nobody waits here, so no two queues can wait for each other.)
+        for other in e.queues.iter().filter(|q| q.queue != *queue) {
+            let undone = |o: &&Out| {
+                let since = e.log.iter().filter(|(batch, _)| *batch >= from && *batch > o.to).map(|(_, a)| (a.buffer.as_raw() as usize, a.row));
+                since.into_iter().any(|(buffer, r)| o.places.iter().any(|&(b, to, tiles)| b == buffer && to < r.to + r.tiles && r.to < to + tiles))
+            };
+            if let Some(o) = other.out.iter().rev().find(undone) {
+                self.waits.fetch_add(1, Relaxed);
+                // SAFETY: a queue of the same device; the signal for the value is on the other already.
+                unsafe { queue.Wait(&other.fence, o.value) }.map_err(err("a wait for another queue's mappings"))?;
+            }
+        }
+        for (n, rows) in calls(&rows) {
+            self.call(queue, &news[n].buffer, news[n].heap.as_ref(), &rows);
+        }
+        let q = &mut e.queues[i];
+        q.value += 1;
+        q.knows = last;
+        q.out.push_back(Out { value: q.value, from, to: last, places });
+        // SAFETY: the queue and its own fence.
+        unsafe { q.queue.Signal(&q.fence, q.value) }.map_err(err("a queue's mapping signal"))?;
+        self.told.store(last, Release);
+        // What all of them know is let go of.
+        let known = e.queues.iter().filter(|q| q.knows + BEHIND >= last).map(|q| q.knows).min().unwrap_or(last);
+        while e.log.front().is_some_and(|(batch, _)| *batch <= known) {
+            e.log.pop_front();
+        }
+        Ok(())
+    }
+
+    fn call(&self, queue: &ID3D12CommandQueue, buffer: &ID3D12Resource, heap: Option<&ID3D12Heap>, rows: &[Row]) {
         let starts: Vec<_> = rows.iter().map(|r| D3D12_TILED_RESOURCE_COORDINATE { X: r.to, ..Default::default() }).collect();
         let sizes: Vec<_> = rows.iter().map(|r| D3D12_TILE_REGION_SIZE { NumTiles: r.tiles, ..Default::default() }).collect();
         let (from, tiles): (Vec<u32>, Vec<u32>) = rows.iter().map(|r| (r.from, r.tiles)).unzip();
@@ -191,7 +340,7 @@ impl Mapper {
         };
         // SAFETY: tiles inside the caller's buffer and heap; the arrays live for the call and are as long as it is told.
         unsafe {
-            self.queue.UpdateTileMappings(
+            queue.UpdateTileMappings(
                 buffer,
                 rows.len() as u32,
                 Some(starts.as_ptr()),
@@ -223,7 +372,8 @@ impl Mapper {
         let _works = Works(&self.works);
         loop {
             let mut p = self.pending();
-            while p.rows.is_empty() {
+            // (Where each queue asks for itself there is nothing to do here.)
+            while p.rows.is_empty() || self.each.is_some() {
                 p.asleep = true;
                 p = self.some.wait(p).unwrap_or_else(|e| e.into_inner());
             }
@@ -239,6 +389,9 @@ impl Mapper {
 
     /// How far the card is. (One that is gone says it is through with everything.)
     pub(super) fn done(&self) -> u64 {
+        if let Some(each) = &self.each {
+            return each.lock().unwrap_or_else(|e| e.into_inner()).done();
+        }
         // SAFETY: a plain query.
         unsafe { self.fence.GetCompletedValue() }
     }
@@ -246,6 +399,14 @@ impl Mapper {
     /// Waits until everything asked for so far is done: before a buffer or a heap of it goes.
     pub(super) fn settle(&self) {
         let _ = self.tell();
+        if let Some(each) = &self.each {
+            let e = each.lock().unwrap_or_else(|e| e.into_inner());
+            for q in &e.queues {
+                // SAFETY: the queue's fence, which has a signal for the value.
+                let _ = unsafe { q.fence.SetEventOnCompletion(q.value, Default::default()) };
+            }
+            return;
+        }
         let n = self.told.load(Acquire);
         if self.done() < n {
             // SAFETY: our fence; without an event the call returns when it has come so far.
@@ -310,6 +471,9 @@ impl Mapper {
 
     /// Lets `queue` wait for the memory alone.
     fn mapped(&self, queue: &ID3D12CommandQueue) -> Result<(), String> {
+        if let Some(each) = &self.each {
+            return self.tell_one(each, queue);
+        }
         let n = self.hurried()?;
         if self.done() >= n {
             return Ok(());
@@ -402,7 +566,10 @@ pub(super) mod tests {
         m.settle();
         assert_eq!((m.done(), m.sent(), m.calls.load(Relaxed) - before), (n, n, 2));
         assert_eq!([40, 41, 3].map(seen), [0, 5, 5]);
-        // A thread that does nothing else takes it there soon.
+        // A thread that does nothing else takes it there soon. (Where each queue asks for itself it has nothing to do.)
+        if m.each.is_some() {
+            return;
+        }
         let worker = m.clone();
         std::thread::spawn(move || worker.work());
         for tile in 0..20 {
@@ -430,5 +597,72 @@ pub(super) mod tests {
         println!("{}", m.line());
         let said = gpu.complaints();
         assert!(said.is_empty(), "{said:?}");
+    }
+
+    /// What one queue copies to memory that was just put there, and another reads at once. (On a Vega with one queue asking for all, 9 of 10 were lost.)
+    #[test]
+    fn what_a_queue_writes_to_new_memory_another_reads() {
+        let Some(gpu) = Gpu::get() else { return };
+        let d = &gpu.device;
+        let m = Mapper::new(d).unwrap();
+        let committed = |kind, bytes| super::super::testgpu::committed(d, kind, bytes, D3D12_RESOURCE_FLAG_NONE);
+        // SAFETY: resources and lists of our own that live to the end of the test, and lists that have run before they are begun anew.
+        unsafe {
+            let (mut window, mut heap): (Option<ID3D12Resource>, Option<ID3D12Heap>) = (None, None);
+            let desc = super::super::space::buffer_desc(1 << 30, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            d.CreateReservedResource(&desc, D3D12_RESOURCE_STATE_COMMON, None, &mut window).unwrap();
+            let of = D3D12_HEAP_DESC {
+                SizeInBytes: 64 << 16,
+                Properties: D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+                Alignment: 65536,
+                Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
+            };
+            d.CreateHeap(&of, &mut heap).unwrap();
+            let (window, heap) = (window.unwrap(), heap.unwrap());
+            let (from, back) = (committed(D3D12_HEAP_TYPE_UPLOAD, 4096), committed(D3D12_HEAP_TYPE_READBACK, 4096));
+            let (mut put, mut got) = (std::ptr::null_mut(), std::ptr::null_mut());
+            from.Map(0, None, Some(&mut put)).unwrap();
+            back.Map(0, None, Some(&mut got)).unwrap();
+            let copies: ID3D12CommandQueue = d.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_COPY, ..Default::default() }).unwrap();
+            let own = |kind| {
+                let a: ID3D12CommandAllocator = d.CreateCommandAllocator(kind).unwrap();
+                let l: ID3D12GraphicsCommandList = d.CreateCommandList(0, kind, &a, None).unwrap();
+                l.Close().unwrap();
+                (a, l)
+            };
+            let (writes, reads) = (own(D3D12_COMMAND_LIST_TYPE_COPY), own(D3D12_COMMAND_LIST_TYPE_DIRECT));
+            let fence: ID3D12Fence = d.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+            let mut wrong = 0;
+            for n in 0..200u32 {
+                let tile = n.wrapping_mul(7919) % (1 << 14);
+                put.cast::<u32>().write_volatile(5000 + n);
+                let copy = |(a, l): &(ID3D12CommandAllocator, ID3D12GraphicsCommandList), to: (&ID3D12Resource, u64), from: (&ID3D12Resource, u64)| {
+                    a.Reset().unwrap();
+                    l.Reset(a, None).unwrap();
+                    l.CopyBufferRegion(to.0, to.1, from.0, from.1, 4);
+                    l.Close().unwrap();
+                };
+                let at = u64::from(tile) * 65536 + 64;
+                copy(&writes, (&window, at), (&from, 0));
+                copy(&reads, (&back, 0), (&window, at));
+                m.map(&window, Some(&heap), &[Row { to: tile, from: n % 64, tiles: 1 }]);
+                m.before(&copies).unwrap();
+                copies.ExecuteCommandLists(&[Some(writes.1.cast().unwrap())]);
+                copies.Signal(&fence, u64::from(2 * n + 1)).unwrap();
+                gpu.queue.Wait(&fence, u64::from(2 * n + 1)).unwrap();
+                m.before(&gpu.queue).unwrap();
+                gpu.queue.ExecuteCommandLists(&[Some(reads.1.cast().unwrap())]);
+                gpu.queue.Signal(&fence, u64::from(2 * n + 2)).unwrap();
+                fence.SetEventOnCompletion(u64::from(2 * n + 2), Default::default()).unwrap();
+                wrong += u32::from(got.cast::<u32>().read_volatile() != 5000 + n);
+            }
+            m.settle();
+            assert_eq!(wrong, 0, "of 200 were not there");
+            assert_eq!(m.done(), m.sent());
+            if let Some(each) = &m.each {
+                // (Queues of other tests of this device may have heard of this mapper as well.)
+                assert!(each.lock().unwrap().log.len() as u64 <= BEHIND + 1, "what all know is let go of");
+            }
+        }
     }
 }

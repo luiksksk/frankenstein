@@ -24,7 +24,12 @@ pub(crate) fn play_args(program: &OsString) -> Result<Vec<OsString>, String> {
         Some(game) => Ok(vec![program.clone(), "run".into(), game.into_os_string(), "--execute".into()]),
         None => {
             let folder = beside.map_or_else(String::new, |b| b.display().to_string());
-            Err(tr_format("start.no_game", &[&GAME, &folder]))
+            let mut text = tr_format("start.no_game", &[&GAME, &folder]);
+            if let Some(log) = crate::start_log::path() {
+                text += "\n";
+                text += &tr_format("start.cannot_log", &[&log.display()]);
+            }
+            Err(text)
         }
     }
 }
@@ -64,6 +69,7 @@ pub(crate) fn console_is_ours() -> bool {
 /// Says `text` and, in a console of its own, waits for Enter before the window closes.
 pub(crate) fn say_and_hold(text: &str) {
     eprintln!("{text}");
+    crate::start_log::say(&format!("ended          {text}"));
     if console_is_ours() {
         eprintln!("{}", tr("start.press_enter_to_close"));
         let _ = std::io::stdin().read_line(&mut String::new());

@@ -33,6 +33,8 @@ pub(crate) struct Ours {
     /// The code and that without rays once more with no operation `fast`, for AMD's cards (`emit::exact_programs`).
     exact: &'static [u8],
     exact_no_rays: Option<&'static [u8]>,
+    /// Of one that requires waves of 32 lanes, that code for a card with waves of 64 alone (`shaders/replace/waves_of_64.hlsli`), without rays.
+    wide: Option<&'static [u8]>,
 }
 
 /// Programs of which the ready pack has the plain translation, its views in the root signature, where our replacement opens each view through
@@ -145,6 +147,9 @@ impl Ours {
 
     /// Its code for this card.
     fn code(&self) -> &'static [u8] {
+        if let Some(wide) = self.wide.filter(|_| emit::host_has_waves_of_64_alone()) {
+            return wide;
+        }
         let (code, no_rays) = if emit::exact_programs() { (self.exact, self.exact_no_rays) } else { (self.code, self.no_rays) };
         no_rays.filter(|_| !emit::host_ray_queries()).unwrap_or(code)
     }

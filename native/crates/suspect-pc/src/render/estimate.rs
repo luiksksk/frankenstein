@@ -294,7 +294,7 @@ fn barrier(list: &ID3D12GraphicsCommandList7, all: bool) {
     let all = D3D12_GLOBAL_BARRIER { SyncBefore: sync, SyncAfter: sync, AccessBefore: access, AccessAfter: access };
     let group = D3D12_BARRIER_GROUP { Type: D3D12_BARRIER_TYPE_GLOBAL, NumBarriers: 1, Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: &all } };
     // SAFETY: a list of the caller's; the barrier lives for the call.
-    unsafe { list.Barrier(&[group]) };
+    unsafe { crate::render::older::barrier(list, &[group]) };
 }
 
 /// The formats of a depth texture; 32 bits of depth alone if `whole`.

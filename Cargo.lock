@@ -698,6 +698,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "suspect-sooner"
+version = "0.1.0"
+
+[[package]]
 name = "suspect-tracy"
 version = "0.1.1"
 dependencies = [

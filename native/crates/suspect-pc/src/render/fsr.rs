@@ -470,7 +470,8 @@ fn describe(texture: &ID3D12Resource, state: u32) -> Named {
     Named {
         resource: texture.as_raw(),
         kind,
-        format: number(desc.Format),
+        // (Where the engine's textures are made without a kind, the one they are meant to have: [`super::older`].)
+        format: number(if super::older::on() { super::passes::plain(desc.Format) } else { desc.Format }),
         width: desc.Width as u32,
         height: desc.Height,
         depth: desc.DepthOrArraySize.into(),

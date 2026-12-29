@@ -571,7 +571,7 @@ unsafe fn turn(list: &ID3D12GraphicsCommandList7, buffer: &ID3D12Resource, (sync
         Anonymous: D3D12_BARRIER_GROUP_0 { pTextureBarriers: one.as_ptr() },
     }];
     // SAFETY: the caller's.
-    unsafe { list.Barrier(&group) };
+    unsafe { super::older::barrier(list, &group) };
 }
 
 /// Records a copy of `buffer`, which is to be copied from, into memory of the processor's.

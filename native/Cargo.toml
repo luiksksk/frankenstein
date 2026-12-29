@@ -54,6 +54,8 @@ truekeys-runtime = { path = "truekeys/crates/runtime" }
 # Darner's own, from the workspace this one lies in: the multiplayer (Menyoo DX12's engine, MIT).
 suspect-coop = { path = "../crates/suspect-coop" }
 suspect-mp = { path = "../crates/suspect-mp" }
+# Functions of the engine's own done sooner with the same outcome (from Mandy 2.2.4, GPL-3.0-or-later).
+suspect-sooner = { path = "../crates/suspect-sooner" }
 # The converter, for the vertex programs of a card without mesh shaders (`render/flat.rs`).
 suspect-shader = { path = "../crates/suspect-shader" }
 

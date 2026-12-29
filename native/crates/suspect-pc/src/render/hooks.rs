@@ -90,6 +90,11 @@ struct State {
 
 static STATE: OnceLock<State> = OnceLock::new();
 
+/// The books of the textures the card writes, once the renderer is there.
+pub(super) fn textures() -> Option<&'static super::textures::Textures> {
+    STATE.get().map(|s| &*s.r.textures)
+}
+
 /// Where the engine's program is mapped, once its functions are ours.
 pub(super) fn base() -> Option<usize> {
     STATE.get().map(|s| s.base)
@@ -1272,6 +1277,7 @@ pub(super) unsafe fn install(base: usize, r: Arc<Renderer>, lists: Arc<Submissio
             .map_err(|e| format!("the description of a draw: {e}"))?;
         rays::install(base)?;
         on256::install(base)?;
+        super::rows_asked::install(base);
     }
     tracing::info!("PC renderer: {} functions of the engine's are replaced or watched", table.len());
     Ok(())

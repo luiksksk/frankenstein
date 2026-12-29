@@ -21,6 +21,7 @@ mod profile_pick;
 mod sdk_offer;
 mod shader;
 mod shader_prints;
+mod start_log;
 mod title;
 mod title_shaders;
 mod ziplogs;
@@ -260,6 +261,9 @@ fn main() -> Result<()> {
     // Started with nothing after its name (a double click): the game (`bare_start`).
     let given: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let bare = starts_bare(&given);
+    if bare || given.get(1).is_some_and(|what| what == "run") {
+        start_log::begin();
+    }
     let args = if bare {
         match bare_start::play_args(&given[0]) {
             Ok(args) => args,
@@ -392,6 +396,9 @@ fn start(args: Vec<std::ffi::OsString>) -> Result<()> {
 fn play(played: &Played, log: Option<&std::path::Path>) -> Result<()> {
     // The log's first lines: which suspect this is and what it runs on.
     header::print(&run_options(played));
+    if let Some(why) = start_log::processor_lacks() {
+        return Err(NotStarted(not_started(&why, log)).into());
+    }
     #[cfg(windows)]
     let came = {
         // (The new version was started with the same command line. It is not alone in its console, so a window of ours is held here.)
@@ -426,7 +433,8 @@ impl std::error::Error for NotStarted {}
 /// Its words.
 fn not_started(why: &str, log: Option<&std::path::Path>) -> String {
     let mut text = suspect_core::i18n::format("start.cannot", &[&why]);
-    if let Some(log) = log {
+    // (That beside the program first: it is found without looking for a hidden folder.)
+    for log in start_log::path().as_deref().into_iter().chain(log) {
         text += "\n";
         text += &suspect_core::i18n::format("start.cannot_log", &[&log.display()]);
     }

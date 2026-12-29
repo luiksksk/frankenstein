@@ -47,12 +47,22 @@ pub struct Card {
     pub rays: bool,
     /// It has mesh shaders. Else mesh programs are made as compute programs that write to memory (`emit::flat`).
     pub mesh: bool,
+    /// Its waves have 64 lanes and no fewer: AMD's before the RX 5000.
+    pub wide: bool,
+    /// Pixel programs can ask where in its triangle a pixel lies. AMD's before the RX 6000 refuse every program that names that, read or not.
+    pub barycentrics: bool,
+    /// Pixels that write one place can be kept in order (rasterizer ordered views). The RX 400 and 500 refuse a program that asks for it.
+    pub ordered: bool,
 }
 
 /// The end of the word for a card without rays.
 const NO_RAYS: &str = "-without-rays";
 /// Behind that, for one without mesh shaders.
 const NO_MESH: &str = "-without-mesh";
+/// Behind those, by [`Card::barycentrics`], [`Card::ordered`] and [`Card::wide`]. (Cards that have it all are called what they were.)
+const NO_BARYCENTRICS: &str = "-without-barycentrics";
+const NO_ORDER: &str = "-without-order";
+const WIDE: &str = "-wide";
 /// What stands behind the lanes of AMD's, by [`Card::rdna2`]. (Programs made before there were two kinds had nothing there: they are made again.)
 const RDNA2: &str = "-rdna2";
 /// (RX 7000 cards were `-later` until there was care for them alone.)
@@ -77,7 +87,9 @@ impl std::fmt::Display for Card {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let maker = if self.nvidia { "nvidia" } else if self.amd { "amd" } else if self.intel { "intel" } else { "other" };
         let kind = if !self.amd { "" } else if self.rdna2 { RDNA2 } else if self.rdna3 { RDNA3 } else { LATER };
-        write!(f, "{maker}-{}{kind}{}{}", self.lanes, if self.rays { "" } else { NO_RAYS }, if self.mesh { "" } else { NO_MESH })
+        let without = [(self.rays, NO_RAYS), (self.mesh, NO_MESH), (self.barycentrics, NO_BARYCENTRICS), (self.ordered, NO_ORDER), (!self.wide, WIDE)];
+        let without: String = without.iter().filter(|(there, _)| !there).map(|(_, word)| *word).collect();
+        write!(f, "{maker}-{}{kind}{without}", self.lanes)
     }
 }
 
@@ -85,6 +97,9 @@ impl std::str::FromStr for Card {
     type Err = ();
 
     fn from_str(word: &str) -> Result<Self, ()> {
+        let (word, wide) = word.strip_suffix(WIDE).map_or((word, false), |word| (word, true));
+        let (word, ordered) = word.strip_suffix(NO_ORDER).map_or((word, true), |word| (word, false));
+        let (word, barycentrics) = word.strip_suffix(NO_BARYCENTRICS).map_or((word, true), |word| (word, false));
         let (word, mesh) = word.strip_suffix(NO_MESH).map_or((word, true), |word| (word, false));
         let (word, rays) = word.strip_suffix(NO_RAYS).map_or((word, true), |word| (word, false));
         let (word, rdna2) = word.strip_suffix(RDNA2).map_or((word, false), |word| (word, true));
@@ -95,7 +110,7 @@ impl std::str::FromStr for Card {
             return Err(());
         }
         let lanes = lanes.parse().map_err(|_| ())?;
-        let card = Self { nvidia: maker == "nvidia", amd: maker == "amd", rdna2, rdna3, intel: maker == "intel", lanes, rays, mesh };
+        let card = Self { nvidia: maker == "nvidia", amd: maker == "amd", rdna2, rdna3, intel: maker == "intel", lanes, rays, mesh, wide, barycentrics, ordered };
         matches!(maker, "nvidia" | "amd" | "intel" | "other").then_some(card).ok_or(())
     }
 }
@@ -251,7 +266,9 @@ pub fn set_card(card: Card) {
     emit::set_radeon(card.amd.then_some(radeon));
     emit::set_intel(card.intel);
     // (Intel's Arc A series has none, and refuses every program that asks for them.)
-    emit::set_host_sparing_barycentrics(!card.nvidia && !card.amd);
+    emit::set_host_sparing_barycentrics(!card.nvidia && !card.amd || !card.barycentrics);
+    emit::set_host_ordered_views(card.ordered);
+    emit::set_host_waves_of_64_alone(card.wide);
     emit::set_host_max_wave(card.lanes);
     // (Compared with a ready pack's on this kind of card alone.)
     emit::set_lean(card.nvidia);
@@ -1021,7 +1038,7 @@ fn make_of<C: AsRef<[u8]> + Sync>(
 mod tests {
     use super::*;
 
-    const CARD: Card = Card { nvidia: true, amd: false, rdna2: false, rdna3: false, intel: false, lanes: 32, rays: true, mesh: true };
+    const CARD: Card = Card { nvidia: true, amd: false, rdna2: false, rdna3: false, intel: false, lanes: 32, rays: true, mesh: true, wide: false, barycentrics: true, ordered: true };
     const AMDS: Card = Card { nvidia: false, amd: true, lanes: 64, ..CARD };
 
     #[test]
@@ -1030,7 +1047,13 @@ mod tests {
         let all = all.into_iter().chain(all.map(|card| Card { rays: false, ..card }));
         for card in all.flat_map(|card| [card, Card { mesh: false, ..card }]) {
             assert_eq!(card.to_string().parse(), Ok(card));
+            for (wide, barycentrics, ordered) in [(false, false, true), (true, false, true), (true, false, false), (true, true, true)] {
+                let older = Card { wide, barycentrics, ordered, ..card };
+                assert_eq!(older.to_string().parse(), Ok(older));
+            }
         }
+        let polaris = Card { rdna2: true, rays: false, mesh: false, wide: true, barycentrics: false, ordered: false, ..AMDS };
+        assert_eq!(polaris.to_string(), "amd-64-rdna2-without-rays-without-mesh-without-barycentrics-without-order-wide");
         // (The name of the files that are there already.)
         assert_eq!((CARD.to_string(), Card { rays: false, ..CARD }.to_string()), ("nvidia-32".into(), "nvidia-32-without-rays".into()));
         assert_eq!("".parse::<Card>(), Err(()));

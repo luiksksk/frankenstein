@@ -970,7 +970,7 @@ fn left_out(hash: u64, card: Option<Radeon>) -> bool {
     hash == GLASS && matches!(card, Some(Radeon::Rdna2 | Radeon::Later))
 }
 
-/// Whether `p` is drawn without the conservative rasterization the engine asks for: a pipeline with a mesh program on an RX 7000 under
+/// Whether `p` is drawn without the conservative rasterization the engine asks for: any on a card that has none (an RX 580), and a pipeline with a mesh program on an RX 7000 under
 /// Windows, unless `SUSPECT_NATIVE_MESH_PLAIN_RASTER` says `0` (`1`: on any card). From Mandy, GPL-3.0-or-later: AMD's driver was
 /// seen to hang with it there: games on an RX 7900 XT ended after minutes. A wire far away is a little thinner without.
 fn plain_raster(p: &Pipeline) -> bool {
@@ -981,6 +981,9 @@ fn plain_raster(p: &Pipeline) -> bool {
         _ => None,
     });
     let conservative = p.graphics.as_ref().is_some_and(|g| g.rasterizer.ConservativeRaster != D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF);
+    if conservative && !card::draws_what_is_touched() {
+        return true;
+    }
     p.mesh.is_some() && conservative && asked.unwrap_or_else(|| card::radeon() == Some(Radeon::Rdna3) && !crate::panels::on_wine())
 }
 

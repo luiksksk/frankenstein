@@ -32,6 +32,7 @@ mod record_room;
 mod reflection_tiles;
 pub mod shapes;
 mod small;
+mod sooner;
 mod tables;
 mod textures;
 pub mod threads;
@@ -126,6 +127,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     instance_list::install(crate::title::BUILD, base);
     // SAFETY: by contract.
     unsafe { ray_scene::install(crate::title::BUILD, base) };
+    // SAFETY: by contract.
+    unsafe { sooner::install(base) };
     // (These two unless they are turned off: `SUSPECT_NATIVE_WEATHER_FIX=0`, `SUSPECT_NATIVE_RAIN_FIX=0`.)
     weather::install(base);
     rain::install(base, weather::installed());

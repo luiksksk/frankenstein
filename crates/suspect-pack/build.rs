@@ -38,6 +38,19 @@ struct Job<'a> {
     no_rays: bool,
     /// Without the `fast` flag on any operation (`-Gis`), for AMD's cards: their compiler takes the guards against numbers without end out otherwise.
     exact: bool,
+    /// For cards whose waves have 64 lanes and no fewer (`waves_of_64.hlsli`).
+    wide: bool,
+}
+
+/// Whether a source requires waves of 32 lanes, which such a card refuses.
+fn narrow(text: &str) -> bool {
+    text.lines().any(|l| l.split("//").next().unwrap_or_default().contains("[WaveSize("))
+}
+
+/// The threads of a group, where the source says them in numbers.
+fn threads(text: &str) -> Option<u32> {
+    let said = text.lines().filter_map(|l| l.split("//").next()?.split_once("[numthreads(")?.1.split_once(')')).map(|(n, _)| n).last()?;
+    said.split(',').map(|n| n.trim().trim_end_matches('u').parse::<u32>().ok()).product()
 }
 
 fn main() {
@@ -55,22 +68,28 @@ fn main() {
         .collect();
     sources.sort();
     // Each as it is, and those with a `.tabled` file with their views at registers too.
-    let mut jobs: Vec<Job> = sources.iter().map(|(name, from)| Job { name: name.clone(), from, tabled: false, raw: false, no_rays: false, exact: false }).collect();
-    jobs.extend(sources.iter().filter(|(name, _)| root.join(format!("{name}.tabled")).is_file()).map(|(name, from)| Job { name: format!("{name}.tabled"), from, tabled: true, raw: false, no_rays: false, exact: false }));
+    let mut jobs: Vec<Job> = sources.iter().map(|(name, from)| Job { name: name.clone(), from, tabled: false, raw: false, no_rays: false, exact: false, wide: false }).collect();
+    jobs.extend(sources.iter().filter(|(name, _)| root.join(format!("{name}.tabled")).is_file()).map(|(name, from)| Job { name: format!("{name}.tabled"), from, tabled: true, raw: false, no_rays: false, exact: false, wide: false }));
     // And those that trace once more without.
     let traces = |name: &str| root.join(format!("{name}.views")).is_file();
-    jobs.extend(sources.iter().filter(|(name, _)| traces(name)).map(|(name, from)| Job { name: format!("{name}.no-rays"), from, tabled: false, raw: false, no_rays: true, exact: false }));
+    jobs.extend(sources.iter().filter(|(name, _)| traces(name)).map(|(name, from)| Job { name: format!("{name}.no-rays"), from, tabled: false, raw: false, no_rays: true, exact: false, wide: false }));
     // And both once more for AMD's cards. (Views at registers and the raw forms are for NVIDIA's alone.)
     let exact: Vec<Job> = jobs.iter().filter(|j| !j.tabled).map(|j| Job { name: format!("{}.exact", j.name), exact: true, ..*j }).collect();
+    // And for the older of those, which trace no rays, with other waves.
+    let said = |from: &Path| std::fs::read_to_string(from).expect("a source");
+    let wide = sources.iter().filter(|(_, from)| narrow(&said(from)));
+    let wide: Vec<Job> = wide.map(|(name, from)| Job { name: format!("{name}.wide"), from, tabled: false, raw: false, no_rays: traces(name), exact: true, wide: true }).collect();
+    assert!(!wide.is_empty(), "none of ours requires a size of its waves");
     let raw: Vec<Job> = jobs.iter().filter(|j| j.name.starts_with(RAW.0)).map(|j| Job { name: format!("{}.raw", j.name), raw: true, ..*j }).collect();
     assert!(!raw.is_empty(), "{} is not there for its raw form", RAW.0);
     jobs.extend(raw);
     jobs.extend(exact);
+    jobs.extend(wide);
     let (next, failed) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
     std::thread::scope(|s| {
         for _ in 0..4 {
             s.spawn(|| {
-                while let Some(Job { name, from, tabled, raw, no_rays, exact }) = jobs.get(next.fetch_add(1, Relaxed)) {
+                while let Some(Job { name, from, tabled, raw, no_rays, exact, wide }) = jobs.get(next.fetch_add(1, Relaxed)) {
                     let profile = match name.split('.').nth(1).expect("two parts") {
                         "compute" => "cs_6_6",
                         "pixel" => "ps_6_6",
@@ -89,6 +108,10 @@ fn main() {
                         kept
                     };
                     let kept = if *no_rays { "#include \"no_rays.hlsli\"\n".to_owned() + &kept } else { kept };
+                    let kept = match wide {
+                        true => format!("{}#include \"waves_of_64.hlsli\"\n{kept}", if threads(&text).is_some_and(|n| n <= 32) { "#define SUSPECT_NATIVE_ONE_WAVE\n" } else { "" }),
+                        false => kept,
+                    };
                     let source = out.join(format!("{name}.hlsl"));
                     std::fs::write(&source, kept).expect("a source without its counts");
                     let run = Command::new(&dxc)
@@ -146,7 +169,11 @@ fn main() {
             true => format!("Some({})", put(format!("{name}.no-rays.exact"))),
             false => "None".to_owned(),
         };
-        list += &format!("        Ours {{ hash: 0x{hash}, stage: {stage:?}, code: {code}, views: {}, interface: {}, tabled: {tabled}, raw: {raw}, no_rays: {no_rays}, exact: {exact}, exact_no_rays: {exact_no_rays}, registers: {} }},\n", text("views"), text("interface"), text("tabled"));
+        let wide = match narrow(&said(&root.join(format!("{name}.hlsl")))) {
+            true => format!("Some({})", put(format!("{name}.wide"))),
+            false => "None".to_owned(),
+        };
+        list += &format!("        Ours {{ hash: 0x{hash}, stage: {stage:?}, code: {code}, views: {}, interface: {}, tabled: {tabled}, raw: {raw}, no_rays: {no_rays}, wide: {wide}, exact: {exact}, exact_no_rays: {exact_no_rays}, registers: {} }},\n", text("views"), text("interface"), text("tabled"));
     }
     list += "    ]\n}\n";
     std::fs::write(out.join("ours.bin"), &all).expect("our programs");

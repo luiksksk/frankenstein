@@ -273,12 +273,17 @@ fn drawn_on(gpu: &Gpu, pass: &mut Pass, canvas: Canvas, format: DXGI_FORMAT, whi
             Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
             ..Default::default()
         };
-        let device: ID3D12Device10 = gpu.device.cast().unwrap();
         let mut target: Option<ID3D12Resource> = None;
         let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
-        device
-            .CreateCommittedResource3(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_BARRIER_LAYOUT_RENDER_TARGET, None, None, None, &mut target)
-            .unwrap();
+        if crate::render::older::on() {
+            let device: ID3D12Device8 = gpu.device.cast().unwrap();
+            device.CreateCommittedResource2(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_RENDER_TARGET, None, None, &mut target).unwrap();
+        } else {
+            let device: ID3D12Device10 = gpu.device.cast().unwrap();
+            device
+                .CreateCommittedResource3(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_BARRIER_LAYOUT_RENDER_TARGET, None, None, None, &mut target)
+                .unwrap();
+        }
         let target = target.unwrap();
         let views = D3D12_DESCRIPTOR_HEAP_DESC { Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV, NumDescriptors: 1, ..Default::default() };
         let views: ID3D12DescriptorHeap = gpu.device.CreateDescriptorHeap(&views).unwrap();

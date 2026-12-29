@@ -563,6 +563,14 @@ Each row is read from the code named in its description; most are for investigat
 | `SUSPECT_NATIVE_FLAT` | `1` | unset | Make the mesh programs as compute programs although the card has mesh shaders. For tests of what older cards get. |
 | `SUSPECT_NATIVE_PC_RENDER_USUAL_ONLY` | `1` | unset | Set by the launcher for the program that makes the pipelines before play: only what runs usually draw with. |
 | `SUSPECT_NATIVE_FULL_PREPARE` | `1` | unset | Make every pipeline before play. Without it only what runs usually draw with is made first, and the rest after the game is closed. |
+| `SUSPECT_NATIVE_CARD` | part of a card's name | unset | Which card draws, where a PC has several. The launcher and the native program read it. |
+| `SUSPECT_NATIVE_OLDER_BARRIERS` | `1`, `0` | unset (on for cards without enhanced barriers) | Native renderer: `1` tells any card what to wait for in the older words, `0` never does. |
+| `SUSPECT_NATIVE_MAPS_EACH_QUEUE` | `1`, `0` | unset (on with AMD's driver) | Native renderer: every queue maps the memory it uses for itself. |
+| `SUSPECT_NATIVE_BARRIERS_SETTLE` | `0` | on | Native renderer: `0` gives the card each change of a texture's layout step by step, also those that cancel out before a command. |
+| `SUSPECT_NATIVE_PC_RENDER_ROWS_ASKED` | `0` | on | Native renderer: `0` carries the rows of every texture the card writes to the game, also of those it never reads. |
+| `SUSPECT_NATIVE_PC_RENDER_PARTICLES_BOUND` | `0` | on | Native renderer: `0` gives the card the count of groups of the screen's particles as it is, however large. |
+| `SUSPECT_NATIVE_DRIVER_ASIDE` | `1`, `0` | unset (on for Intel's cards) | Native renderer: the driver's late compiles run on processors the frame does not need. |
+| `SUSPECT_NATIVE_SOONER_CURVES`, `_HIDDEN`, `_WAITS`, `_BALLS`, `_KEYS` | `0` | on | `0`: the game's own function runs in place of ours that does the same sooner. |
 | `SUSPECT_NATIVE_NO_FETCH` | `1` | unset | The launcher asks before it fetches NVIDIA's, AMD's or Intel's files, and fetches only what the settings use. |
 | `SUSPECT_NATIVE_LAUNCHER` | a file | unset | Set by the launcher for the game's program: itself, which fetches Intel's files for whoever picks XeSS in the menu. |
 | `SUSPECT_NATIVE_NO_UPDATE` | `1` | unset | The launcher does not look for a newer version on the project's GitHub page. |

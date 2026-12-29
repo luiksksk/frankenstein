@@ -350,9 +350,44 @@ fn by_program<R>(hash: u64, f: impl FnOnce() -> R) -> R {
 /// The program with a group's wait in a loop its lanes leave one after the other (`emit::with_own_turns`): the projected decals' tiles.
 const TURNS: u64 = 0x1f1f_bd86_759b_3da2;
 
+/// The pixel programs that discard at the loops' limit alone, as they were found in an NVIDIA card's pack. That discard kept the word from them
+/// that the depth may be tested first; it does no more (`emit`, `lean_writes_outputs_alone`). One that is not named here is as it was, and right.
+static STOPS: [u64; 674] = include!("stops.rs");
+
+/// The programs of the water with a wait for stores alone that the translation left out before number 6 of the pack (`emit/lower/store_waits.rs`
+/// finds them by their code; this is what it found in the title's).
+const WAITS: [u64; 5] =
+    [0x66da_3d56_8c61_9708, 0x6d3b_a582_b26a_ca9e, 0x9809_b8d9_65b0_4935, 0xa2f1_004f_8d6d_7aad, 0xbdf4_38d5_731d_36cc];
+
+/// The programs that run as whole console waves since number 6 of the pack, as the usual engine has had them (the converter's own rules:
+/// `by_hash/whole.rs`).
+const WHOLE_WAVES: [u64; 20] = [
+    0xf133_e35e_fed2_a48a,
+    0x20b7_8ee1_2ecd_b57d,
+    0xce79_e9eb_a7ae_0348,
+    0xfa0b_d10a_35bf_ef3c,
+    0x0e90_505e_ff27_4aa4,
+    0x41aa_4d3d_5109_4531,
+    0x0c02_8454_b585_43f0,
+    0x2809_db6c_31de_483d,
+    0x369c_be90_6ea7_2764,
+    0x5567_9a05_4764_9d0b,
+    0x5dc3_b259_8662_2949,
+    0x89d0_8e56_1897_d4e5,
+    0x9d1d_228b_02e5_6a96,
+    0xa64f_464c_720e_baed,
+    0xa929_1095_52ce_1e84,
+    0xbad0_1f53_f532_48e5,
+    0xe75a_b410_050a_e3e0,
+    0xfd46_5200_3220_8bed,
+    0xc9da_71da_40af_2e28,
+    0xdf3c_f10a_274e_26ca,
+];
+
 /// Whether the converter makes program `hash` otherwise than for the pack of the version before, beside the [`changed`] ones.
 fn anew(hash: u64) -> bool {
-    COUNTS.contains(&hash) || AGREED.contains(&hash) || ROUNDS.contains(&hash) || hash == GRID
+    COUNTS.contains(&hash) || AGREED.contains(&hash) || ROUNDS.contains(&hash) || hash == GRID || STOPS.binary_search(&hash).is_ok()
+        || emit::fences_its_group(hash) || emit::halves_meet(hash) || WAITS.contains(&hash) || WHOLE_WAVES.contains(&hash)
 }
 
 /// Whether program `hash` has a raw form: for Ray Reconstruction, which wants every ray of a frame as it is, the reflections' rays get numbers of
@@ -1192,6 +1227,12 @@ mod tests {
             tables: Default::default(),
         };
         bindings::written(&host, &native, &[]).unwrap()
+    }
+
+    #[test]
+    fn the_programs_that_stop_at_the_loops_limit_stand_in_order() {
+        assert!(STOPS.is_sorted_by(|a, b| a < b));
+        assert!(anew(STOPS[0]) && anew(STOPS[STOPS.len() - 1]) && !anew(TURNS));
     }
 
     #[test]

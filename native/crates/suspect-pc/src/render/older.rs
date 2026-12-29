@@ -187,12 +187,27 @@ pub(super) unsafe fn barrier(list: &ID3D12GraphicsCommandList7, groups: &[D3D12_
 /// # Safety
 /// The descriptions are what `ID3D12Device10::CreateCommittedResource3` takes.
 pub(super) unsafe fn committed(device: &ID3D12Device10, heap: &D3D12_HEAP_PROPERTIES, desc: &D3D12_RESOURCE_DESC1, casts: &[DXGI_FORMAT]) -> Result<Option<ID3D12Resource>> {
+    // SAFETY: the caller's.
+    unsafe { committed_in(device, heap, desc, casts, D3D12_BARRIER_LAYOUT_COMMON) }
+}
+
+/// The same in a layout of the newer barriers (the older ones know `COMMON` alone).
+///
+/// # Safety
+/// See [`committed`].
+pub(super) unsafe fn committed_in(
+    device: &ID3D12Device10,
+    heap: &D3D12_HEAP_PROPERTIES,
+    desc: &D3D12_RESOURCE_DESC1,
+    casts: &[DXGI_FORMAT],
+    layout: D3D12_BARRIER_LAYOUT,
+) -> Result<Option<ID3D12Resource>> {
     let mut made = None;
     // SAFETY: the caller's.
     unsafe {
         if !on() {
             let casts = (!casts.is_empty()).then_some(casts);
-            device.CreateCommittedResource3(heap, D3D12_HEAP_FLAG_NONE, desc, D3D12_BARRIER_LAYOUT_COMMON, None, None, casts, &mut made)?;
+            device.CreateCommittedResource3(heap, D3D12_HEAP_FLAG_NONE, desc, layout, None, None, casts, &mut made)?;
         } else {
             let desc = without_a_kind(desc, casts);
             device.cast::<ID3D12Device8>()?.CreateCommittedResource2(heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, None, None, &mut made)?;

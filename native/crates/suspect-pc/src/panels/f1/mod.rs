@@ -136,6 +136,11 @@ fn console_of(kept: Option<String>, memory: u64) -> Option<String> {
     kept.or_else(|| small_card(memory).then(|| "series-s".to_owned()))
 }
 
+/// See [`tools::first_start_old_radeon`].
+pub(crate) fn first_start(path: &std::path::Path) {
+    tools::first_start_old_radeon(path);
+}
+
 /// The menu for the settings in `path` (`settings.ini`), once those are read.
 pub(crate) fn load(path: PathBuf) {
     i18n::initialize(menu_value(&path, "language").as_deref());

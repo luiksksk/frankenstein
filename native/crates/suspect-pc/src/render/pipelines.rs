@@ -159,25 +159,39 @@ const LONG: Duration = Duration::from_millis(20);
 /// How many of those are told of.
 const TOLD: u64 = 64;
 
-/// How many states stay on a PC with so many bytes of memory. What is there already nobody waits for: made during play one takes 2 ms, but now and then
+/// How many states stay on a PC with so many bytes of memory, of which so many were free as the game started. What is there already nobody waits for: made during play one takes 2 ms, but now and then
 /// 90, when Windows is putting its file of them in order ([`super::finished`]).
-pub(crate) fn kept_with(memory: u64) -> usize {
+///
+/// (A PC with 16 GB, 12 of them free, at the same time into the game: 5,088 made and 19.3 s waited for them with [`KEPT`], 6,252 and 1.6 s with twice as
+/// many, of which the start makes three quarters. 361 long frames became 121. This program took about 2 GB more. From Darner, by trustno1-coder: NOTICE.md)
+pub(crate) fn kept_with(memory: u64, free: u64) -> usize {
     match memory >> 30 {
+        14..20 if free >> 30 >= 10 => 2 * KEPT,
         0..20 => KEPT,
         20..44 => 2 * KEPT,
         _ => 4 * KEPT,
     }
 }
 
-/// As many as stay on this one.
-pub(crate) fn kept_here() -> usize {
+/// This PC's memory, and what is free of it. (0: not known.)
+fn memory() -> (u64, u64) {
     // SAFETY: a plain question; the structure says how large it is.
-    let memory = unsafe {
+    unsafe {
         let mut all: MEMORYSTATUSEX = std::mem::zeroed();
         all.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
-        if GlobalMemoryStatusEx(&mut all) == 0 { 0 } else { all.ullTotalPhys }
-    };
-    kept_with(memory)
+        if GlobalMemoryStatusEx(&mut all) == 0 { (0, 0) } else { (all.ullTotalPhys, all.ullAvailPhys) }
+    }
+}
+
+/// As many as stay on this one.
+pub(crate) fn kept_here() -> usize {
+    let (memory, free) = memory();
+    kept_with(memory, free)
+}
+
+/// Whether it has 32 GB or more. (One with 16 GB may keep as many as that, if they were free, but has not the room to make nearly all of them at once.)
+pub(crate) fn much_memory() -> bool {
+    memory().0 >> 30 >= 20
 }
 /// So many turns a state stays at least after a draw wanted it.
 pub(crate) const STAYS: u32 = 60;
@@ -315,7 +329,7 @@ impl Made {
 
     /// A pipeline there will be no state of.
     fn refused(why: String, name: Name) -> Self {
-        let made = Self::new(Arc::new(Plan { slot_entries: Vec::new(), system: None, stages: Vec::new(), dwords: 0 }), None, Rectangles::No, None, name);
+        let made = Self::new(Arc::new(Plan { slot_entries: Vec::new(), slot_ranges: Vec::new(), system: None, stages: Vec::new(), dwords: 0 }), None, Rectangles::No, None, name);
         made.finish(Err(why));
         made
     }
@@ -602,6 +616,11 @@ impl Pipelines {
         self.shared.compiled.as_ref().map_or(0, Compiled::not_written)
     }
 
+    /// The turn that goes on now ([`Self::turn`]).
+    pub(super) fn turn_now(&self) -> u32 {
+        self.shared.turn.load(Ordering::Relaxed)
+    }
+
     /// A draw is about to use the state of `made`: true if there is one, and then it stays for [`STAYS`] turns. If not, [`Self::get`] asks for it.
     pub(crate) fn want(&self, made: &Made) -> bool {
         made.want(self.shared.turn.load(Ordering::Relaxed))
@@ -859,7 +878,8 @@ impl Shared {
             tracing::info!("PC renderer: {}: a draw waited {:.0} ms for it ({from}); its thread was at work for {:.0} % of that", recipe.programs, micros as f64 / 1000.0, at_work.share());
         }
         match &result {
-            Ok((_, false)) => slow::spent(On::Compiled, began.elapsed()),
+            // (What nobody waits for holds no frame up.)
+            Ok((_, false)) if now => slow::spent(On::Compiled, began.elapsed()),
             Ok(_) if began.elapsed() >= LONG && at_work.share() < 50.0 => slow::spent(On::Stood, began.elapsed()),
             _ => {}
         }
@@ -1797,7 +1817,10 @@ pub(crate) mod tests {
     #[test]
     fn a_pc_with_more_memory_keeps_more_of_them() {
         // Windows says a little less than there is.
-        assert_eq!([8, 16, 32, 64].map(|gb: u64| kept_with((gb << 30) - (900 << 20))), [KEPT, KEPT, 2 * KEPT, 4 * KEPT]);
+        let kept = |gb: u64, free: u64| kept_with((gb << 30) - (900 << 20), free << 30);
+        assert_eq!([8, 16, 32, 64].map(|gb| kept(gb, 4)), [KEPT, KEPT, 2 * KEPT, 4 * KEPT]);
+        // 16 GB with most of it free have room for twice as many, 12 GB never.
+        assert_eq!([(16, 9), (16, 10), (12, 11), (32, 24)].map(|(gb, free)| kept(gb, free)), [KEPT, 2 * KEPT, KEPT, 2 * KEPT]);
         assert!(kept_here() >= KEPT);
         // A thread that sleeps is not at work.
         let at_work = AtWork::now();
@@ -1942,6 +1965,59 @@ pub(crate) mod tests {
         assert_eq!((s.made, s.gone, s.waiting, going()), (2, 1, 0, 1));
     }
 
+    /// What was first drawn with together in an earlier run is wanted together again: a draw that waits for one has the others made too.
+    #[test]
+    fn a_draw_that_waits_brings_what_was_met_beside_it() {
+        use super::super::ahead::{Drawn, tests::of};
+        use super::super::programs::Programs;
+        let (Some(device), Some(pack)) = (device(), small_pack("beside")) else { return };
+        let at = super::super::compiled::tests::folder("beside");
+        let compiled = Compiled::open(&at, super::super::compiled::card(&device).unwrap()).unwrap();
+        let pipelines = Pipelines::with(&device, pack, 3, Some(compiled)).unwrap();
+        let all: Vec<Arc<[u8]>> = (1..=300).map(triangle).collect();
+        let (drawn, _) = Drawn::open(&at).unwrap();
+        for (n, words) in all.iter().enumerate() {
+            drawn.note(&of(words), false, words);
+            // (The last hundred would have to be compiled.)
+            assert!(n >= 200 || pipelines.keep(&of(words), false) == Ok(true));
+        }
+        drop(drawn);
+        let words = all.clone();
+        let programs = Programs::new(pipelines, Box::new(move |object| Some(words[object - 1].clone())), Duration::from_secs(20)).noted_in(Some(Drawn::open(&at).unwrap().0));
+        let draw = |object: usize| assert!(programs.ready(&programs.of(object).unwrap(), false).is_some());
+        let made = || {
+            programs.bring_beside();
+            let began = Instant::now();
+            while programs.waiting() > 0 && began.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let s = programs.pipelines.stats();
+            (s.made, s.from_disk)
+        };
+        draw(70);
+        let (first, from_disk) = made();
+        assert!((60..=130).contains(&first) && from_disk == first, "{first} made, {from_disk} of them from disk");
+        // Its neighbours are there: they wait for nothing, and bring nothing.
+        (65..128).for_each(draw);
+        assert_eq!(made(), (first, first));
+        // What is not kept on disk is only made when it is drawn with, and brings no others.
+        draw(290);
+        assert_eq!(made(), (first + 1, first));
+        drop(programs);
+        let _ = std::fs::remove_dir_all(&at);
+    }
+
+    /// The engine's words for a pipeline that draws the triangle, one for each `mask`.
+    fn triangle(mask: u32) -> Arc<[u8]> {
+        let part = |kind: D3D12_PIPELINE_STATE_SUBOBJECT_TYPE, value: u32| [kind.0 as u32, 4, value].map(u32::to_le_bytes).concat();
+        let of = [
+            part(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, mask),
+            part(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, DXGI_FORMAT_D32_FLOAT.0 as u32),
+            part(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY, D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE.0 as u32),
+        ];
+        [&[1, 0][..], &V_TRIANGLE.to_le_bytes(), &[1], &of.concat()].concat().into()
+    }
+
     /// Draws on several threads want pipelines while others go: none is left out, and none has a state that is gone.
     #[test]
     fn a_state_somebody_draws_with_does_not_go() {
@@ -1953,16 +2029,7 @@ pub(crate) mod tests {
         const OF: usize = 64;
         const THREADS: usize = 4;
         let (Some(device), Some(pack)) = (device(), small_pack("race")) else { return };
-        let words = |mask: u32| -> Arc<[u8]> {
-            let part = |kind: D3D12_PIPELINE_STATE_SUBOBJECT_TYPE, value: u32| [kind.0 as u32, 4, value].map(u32::to_le_bytes).concat();
-            let of = [
-                part(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, mask),
-                part(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, DXGI_FORMAT_D32_FLOAT.0 as u32),
-                part(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY, D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE.0 as u32),
-            ];
-            [&[1, 0][..], &V_TRIANGLE.to_le_bytes(), &[1], &of.concat()].concat().into()
-        };
-        let all: Vec<Arc<[u8]>> = (1..=OF as u32).map(words).collect();
+        let all: Vec<Arc<[u8]>> = (1..=OF as u32).map(triangle).collect();
         let describe = Box::new(move |object: usize| Some(all[object - 1].clone()));
         let programs = Programs::new(Pipelines::new(&device, pack, 3).unwrap().at_most(8), describe, Duration::from_secs(20));
         /// How often a thread came round, and the state it draws with now.

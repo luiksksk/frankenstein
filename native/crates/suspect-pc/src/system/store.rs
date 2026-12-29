@@ -125,6 +125,8 @@ pub(super) struct Store {
     most: u64,
     folder: PathBuf,
     new: AtomicU64,
+    /// The bytes of data there are, for [`Self::line`]: the frame's thread asks, and must not wait until the disk has what [`Self::write`] gives it.
+    size: AtomicU64,
 }
 
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -206,6 +208,7 @@ impl Store {
             known: RwLock::new(known),
             queue: Mutex::default(),
             more: Condvar::new(),
+            size: AtomicU64::new(ends[0]),
             files: Mutex::new(Files { data, index, ends }),
             most,
             folder: folder.to_owned(),
@@ -291,6 +294,7 @@ impl Store {
         }
         write_at(&files.index, &entries, files.ends[1])?;
         files.ends = [end, files.ends[1] + entries.len() as u64];
+        self.size.store(end, Relaxed);
         self.new.fetch_add(places.len() as u64, Relaxed);
         self.known.write().unwrap_or_else(|e| e.into_inner()).extend(places);
         Ok(())
@@ -298,7 +302,7 @@ impl Store {
 
     pub(super) fn line(&self) -> String {
         let known = self.known.read().unwrap_or_else(|e| e.into_inner()).len();
-        format!("{known} textures kept, {} of them new, {} MiB", self.new.load(Relaxed), lock(&self.files).ends[0] >> 20)
+        format!("{known} textures kept, {} of them new, {} MiB", self.new.load(Relaxed), self.size.load(Relaxed) >> 20)
     }
 }
 

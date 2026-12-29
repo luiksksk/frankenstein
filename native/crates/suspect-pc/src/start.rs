@@ -185,6 +185,7 @@ fn set_up() -> Result<Option<usize>, String> {
     mods::load_mods();
     let image = suspect_loader::own_program(own.info, at.game.join(title::PROGRAM)).map_err(said)?;
     let base = image.base();
+    panels::first_start(&at.data.join("settings.ini"));
     settings::load(at.data.join("settings.ini"));
     rows::begins(base, image.info().size_of_image as usize);
     suspect_core::i18n::initialize(None);

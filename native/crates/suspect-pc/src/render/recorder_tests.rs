@@ -404,6 +404,21 @@ fn only_the_far_windows_wait_unasked() {
     assert!(!waits_for_windows(Some(0xa09d_cf11_2c93_45a6), indirect) && !waits_for_windows(None, indirect));
 }
 
+/// A texture that was read and is copied into stays at home for both: the engine's wait is all there is.
+#[test]
+fn a_copy_over_a_texture_waits_for_who_read_it() {
+    let Some(mut d) = Desk::new("over", &[], &[]) else { return };
+    let mut waits = |layouts: [u32; 2]| {
+        d.rec.tracker.forget();
+        d.rec.texture_barrier(layouts, 0, [0; 6]);
+        d.rec.tracker.waits()
+    };
+    assert!(waits([6, 8]) && waits([6, 10]), "read, then written by a copy");
+    assert!(waits([8, 6]) && waits([3, 6]), "written, then read");
+    // (The change of the layout waits itself.)
+    assert!(!waits([2, 6]) && !waits([6, 3]));
+}
+
 #[test]
 fn a_dispatch_reads_everything_the_engine_bound() {
     for (flags, raw) in [(0, "plain_raw"), (1, "packed_raw")] {
@@ -710,10 +725,26 @@ fn a_plain_table_word_reuses_the_cell_view_and_rejects_a_stale_one() {
     let second = shown(&mut d, piece + 0x200, [444, 555, 666]) as u64;
     // A table put together for the draw, with no numbered or halved entries: `words` takes its plain loop.
     d.rec.tables[1][0] = Table { run: NONE, cells: vec![Cell { record: first, known: false, ..EMPTY }], stamp: 1, ..Default::default() };
-    let plan = Plan { slot_entries: Vec::new(), system: None, stages: Vec::new(), dwords: 0 };
+    let plan = Plan { slot_entries: Vec::new(), slot_ranges: Vec::new(), system: None, stages: Vec::new(), dwords: 0 };
+    let stage = StagePlan {
+        stage: super::super::desc::Stage::Compute,
+        words: None,
+        root_srvs: Vec::new(),
+        root_uavs: Vec::new(),
+        root_cbvs: Vec::new(),
+        cbvs: Vec::new(),
+        raw_srvs: Vec::new(),
+        structures: Vec::new(),
+        pool: None,
+        srvs: Vec::new(),
+        uavs: Vec::new(),
+        samplers: Vec::new(),
+        halves: Vec::new(),
+        half_ranges: Vec::new(),
+    };
     let before = d.r.views.transient_count();
     // SAFETY: the table and plan are ours, and the recorder records on this thread.
-    let _at = unsafe { d.rec.words(1, 0, 0, false, &plan, 0, &[]) };
+    let _at = unsafe { d.rec.words(1, 0, 0, false, &plan, 0, &stage) };
     assert_ne!(d.rec.tables[1][0].cells[0].slot, NONE);
     assert_eq!(d.r.views.transient_count(), before, "the cell's decoded view is reused by the plain table word");
     // A view decoded for another record must not be taken for this one.
@@ -1535,4 +1566,287 @@ fn rows_that_are_left_are_not_copied_until_the_game_asks() {
     asked::mark(other, place + (64 << 10));
     d.r.views.made(other, place + (64 << 10), true);
     assert!(!asked::marked(other));
+}
+
+/// A stream of calls as the game makes them, made up by the numbers its log has: a material's table of lasting records that is another one for six calls of ten,
+/// a table of the call's own with constants and views of buffers in memory of the frame, programs that take turns every few calls, half of them with a run of
+/// 15 views. (A call here: what a mesh and a pixel program want together, as the finished programs have it on the average.)
+struct Stream {
+    d: Desk,
+    /// What the engine writes into its context before each call, and the bits it raises.
+    calls: Vec<(Vec<(usize, usize)>, u64)>,
+    /// What a program that reads all of it finds ([`EVERYTHING`]).
+    finds: Vec<[u32; 14]>,
+}
+
+/// A program that reads whatever such a call binds, and writes it where the call's number says.
+const EVERYTHING: &str = "
+    cbuffer W : register(b0) { uint4 w[2]; };
+    cbuffer A : register(b128, space1) { uint4 a; };
+    cbuffer B : register(b129, space1) { uint4 b; };
+    ByteAddressBuffer r0 : register(t128, space1);
+    ByteAddressBuffer r1 : register(t129, space1);
+    ByteAddressBuffer r2 : register(t130, space1);
+    Buffer<float4> t0 : register(t0, space2);
+    Buffer<float4> t1 : register(t1, space2);
+    Buffer<float4> t2 : register(t2, space2);
+    RWByteAddressBuffer o : register(u4, space1);
+    uint shift(uint n) { return (w[1].x >> 2 * n & 3) * 4; }
+    uint typed(uint word) { Buffer<float4> v = ResourceDescriptorHeap[word & 0xfffffff]; return asuint(v[0].x); }
+#ifdef RUN
+    Buffer<float4> run[15] : register(t3, space2);
+#endif
+    [numthreads(1, 1, 1)] void main() {
+        uint at = w[0].x % 1024 * 64, sum = 0;
+#ifdef RUN
+        [unroll] for (uint i = 0; i < 15; i++) sum = sum * 31 + asuint(run[i][0].x);
+#endif
+        o.Store4(at, uint4(a.x, b.x, r0.Load(shift(0)), r1.Load(shift(1))));
+        o.Store4(at + 16, uint4(r2.Load(shift(2)), asuint(t0[0].x), asuint(t1[0].x), asuint(t2[0].x)));
+        o.Store4(at + 32, uint4(sum, raw(entry(w[0].z, 16), 0), raw(entry(w[0].w, 2), 0), typed(entry(w[0].z, 3))));
+        o.Store2(at + 48, uint2(typed(entry(w[0].w, 4)), raw(entry(w[0].w, 0), 0)));
+    }";
+
+impl Stream {
+    const PROGRAMS: usize = 256;
+    const MATERIALS: usize = 3000;
+    /// Entries of the material's table, and of the call's own.
+    const LASTING: u32 = 17;
+    const OWN: u32 = 5;
+
+    /// `code`: of the program of this number.
+    fn new(code: impl Fn(usize) -> Vec<u8>) -> Option<Stream> {
+        let (a, b) = (u32::from(TABLE_A), u32::from(TABLE_B));
+        let data = |k: usize| {
+            let constants = u32::from(CONSTANTS);
+            let mut srvs = vec![[0, b, 4, 10], [1, a, 0, 10], [2, a, 1, 10]];
+            if k % 2 == 0 {
+                // (The last of them is the call's own, now and then.)
+                srvs.extend((3..17).map(|n| [n, a, n - 1, 10]));
+                srvs.push(if k % 16 == 0 { [17, b, 4, 10] } else { [17, a, 2, 10] });
+            }
+            Data {
+                stage: COMPUTE,
+                words: vec![
+                    [0, constants, FROM_CONSTANTS, 0],
+                    [1, constants, FROM_CONSTANTS, 1],
+                    [2, a, TABLE, 0],
+                    [3, b, TABLE, 0],
+                    [4, 0, SHIFTS, 0],
+                    [5, constants, FROM_CONSTANTS, 2],
+                ],
+                roots: [vec![128, 129], vec![128, 129, 130, 252, 253], vec![ROOT_UAV]],
+                cbvs: vec![[128, b, 0], [129, b, 1]],
+                raw_srvs: vec![[128, b, 2, 0], [129, b, 3, 0], [130, a, 16, 0]],
+                bundle: if k % 2 == 0 { 15 } else { 0 },
+                srvs,
+                flags: (k % 4 / 2) as u32,
+                ..Data::default()
+            }
+        };
+        let hash = |k: usize| 0xc0de + k as u64;
+        let programs: Vec<_> = (0..Self::PROGRAMS).map(|k| (hash(k), 3, 0, data(k).written(), code(k))).collect();
+        let objects: Vec<_> = (0..Self::PROGRAMS).map(|k| Object { programs: vec![(5, hash(k))], parts: vec![] }).collect();
+        let mut d = Desk::new("stream", &programs, &objects)?;
+        let mut seed = 0x9e37_79b9u64;
+        let mut random = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 20) as usize % n
+        };
+        // The engine's objects lie about in its memory, and so do the records.
+        let object = |d: &mut Desk, field: usize, record: usize| {
+            let at = d.m.take(0x40);
+            put(at + field, record);
+            at
+        };
+        let numbers = |address: u64, count: u32| [2u32, 1, 0x1688, 0, (address / 16) as u32, 0, count, 0, 0, 0];
+        let whole = Name::of(api::buffer(HIGH, 1 << 16));
+        // Every word there is says where it lies.
+        let there = |address: u64| if address >= HIGH { (address - HIGH) / 4 + 1 } else { (address - ARENA) / 4 + 100_001 } as f32;
+        d.write(HIGH, &(0..12 << 10).map(|i| there(HIGH + 4 * i).to_bits()).collect::<Vec<_>>());
+        d.arena_words(0, &(0..1 << 18).map(|i| there(ARENA + 4 * i).to_bits()).collect::<Vec<_>>());
+        let lasting: Vec<(usize, u32)> = (0..Self::MATERIALS * 6)
+            .map(|k| k * 7927 % (Self::MATERIALS * 6))
+            .map(|k| {
+                let place = (17 * k + random(17)) as u32;
+                let (at, more) = (16 * random(3000) as u64, 4 * random(4) as u64);
+                let raw = [39u32, 1, 0x1688, 0, ((at + more) / 4) as u32, 0, 16, 0, 1, 0];
+                let (at, desc) = if k % 6 == 5 { (at + more, &raw) } else { (at, &numbers(at, 8)) };
+                put(d.record(place), super::super::records::of_object(false, whole, Some(desc), place).expect("a record"));
+                // SAFETY: the record just written.
+                unsafe { d.r.views.record(place, d.record(place) as u64) };
+                let record = d.record(place);
+                (object(&mut d, engine::VIEW_RECORD, record), there(HIGH + at).to_bits())
+            })
+            .collect();
+        // (Some of what a material shows, others show too.)
+        let shows: Vec<[usize; Self::LASTING as usize]> = (0..Self::MATERIALS)
+            .map(|of| std::array::from_fn(|e| if e == 16 { of * 6 + 5 } else if e < 6 { of * 6 + e % 5 } else { random(Self::MATERIALS) * 6 + e % 5 }))
+            .collect();
+        let (shader, constant) = (3usize, 3usize);
+        let lines: Vec<(u32, u32)> = (0..Self::LASTING).map(|e| (shader as u32 + 2 * e, e)).collect();
+        let table_a = d.layout(Self::LASTING as u16, &lines, &[], &[]);
+        let own_views = [60u32, 62, 64];
+        let table_b = d.layout(Self::OWN as u16, &[(own_views[0], 2), (own_views[1], 3), (own_views[2], 4)], &[], &[(constant as u32, 0), (constant as u32 + 1, 1)]);
+        let programs: Vec<usize> = (0..Self::PROGRAMS)
+            .map(|k| {
+                let program = d.m.take(0x130);
+                put(program + 0x108, [0xffu8, 0xff, TABLE_A, TABLE_B]);
+                put(program + 0xe8 + 16, table_a);
+                put(program + 0xe8 + 24, table_b);
+                put(program + 0x10e, [CONSTANTS, 4]);
+                put(program + 0x112, [ROOT_UAV, 1]);
+                put(program + 0x120, k + 1);
+                program
+            })
+            .collect();
+        d.set(Pipe::Compute.values().3, RESULTS);
+        let arena = Name::of(api::buffer(ARENA, 1 << 20));
+        let (mut calls, mut finds) = (Vec::new(), Vec::new());
+        let (mut program, mut material, mut own) = (0, [0u32; Self::LASTING as usize], [0u32; Self::OWN as usize]);
+        for n in 0..8192usize {
+            let (mut puts, mut bits) = (Vec::new(), engine::table_bits(3));
+            if n == 0 || random(4) == 0 {
+                program = random(Self::PROGRAMS);
+            }
+            puts.push((at::PROGRAM, programs[program]));
+            if n == 0 || random(10) < 6 {
+                bits |= engine::table_bits(2);
+                // (As a pass has them: a few, again and again.)
+                let of = (n / 512 * 64 + random(64)) % Self::MATERIALS;
+                for e in 0..Self::LASTING as usize {
+                    let k = shows[of][e];
+                    puts.push((at::SHADER + 8 * (shader + 2 * e), lasting[k].0));
+                    material[e] = lasting[k].1;
+                }
+            }
+            // What is made for the call: constants on 256 bytes, bytes in the frame's memory, and numbers that need a slot of their own for one call of two.
+            let place = |k: usize| 256 * (((n * 5 + k) % 4000) as u64);
+            for k in 0..2 {
+                own[k] = there(ARENA + place(k)).to_bits();
+                let record = d.m.of(constant_record(ARENA + place(k), 208));
+                puts.push((at::CONSTANT + 8 * (constant + k), object(&mut d, engine::CONSTANT_RECORD, record)));
+            }
+            for (k, slot) in own_views.iter().enumerate() {
+                let desc = if k < 2 { [39u32, 1, 0x1688, 0, (place(2 + k) / 4) as u32, 0, 32, 0, 1, 0] } else { numbers(place(4), 8) };
+                if k == 2 && n != 0 && random(2) == 0 {
+                    continue;
+                }
+                own[2 + k] = there(ARENA + place(2 + k)).to_bits();
+                let record = d.m.of(super::super::records::of_object(false, arena, Some(&desc), super::super::records::NOWHERE).expect("a record"));
+                puts.push((at::SHADER + 8 * *slot as usize, object(&mut d, engine::VIEW_RECORD, record)));
+            }
+            puts.push((Pipe::Compute.values().1, n));
+            calls.push((puts, bits));
+            let run = material[2..16].iter().chain([if program % 16 == 0 { &own[4] } else { &material[2] }]).fold(0u32, |sum, v| sum.wrapping_mul(31).wrapping_add(*v));
+            let run = if program % 2 == 0 { run } else { 0 };
+            finds.push([own[0], own[1], own[2], own[3], material[16], own[4], material[0], material[1], run, material[16], own[2], material[3], own[4], own[0]]);
+        }
+        d.write(HIGH + 0xf000, &[1, 1, 1]);
+        Some(Stream { d, calls, finds })
+    }
+
+    /// The engine sets call `n` up.
+    fn set(&self, n: usize) {
+        let (puts, bits) = &self.calls[n % self.calls.len()];
+        puts.iter().for_each(|&(place, value)| self.d.set(place, value));
+        self.d.raise(*bits);
+    }
+
+    /// The list goes nowhere, and a frame ends.
+    fn over(&mut self) {
+        self.d.rec.worked = false;
+        self.d.rec.end();
+        self.d.r.frame();
+    }
+}
+
+/// This thread on one of the processor's fast cores, before most others.
+fn on_a_fast_core() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadAffinityMask, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+    // (What kind of core this runs on: 0x40 is a fast one, where there are two kinds.)
+    let kind = || std::arch::x86_64::__cpuid_count(0x1a, 0).eax >> 24;
+    // SAFETY: this thread's own settings.
+    unsafe {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        for core in (2..64).step_by(2) {
+            if SetThreadAffinityMask(GetCurrentThread(), 1 << core) != 0 && matches!(kind(), 0 | 0x40) {
+                return println!("on processor {core}, of kind {:#x}", kind());
+            }
+        }
+    }
+    println!("no fast core is to be had");
+}
+
+fn middle(mut all: Vec<f64>) -> f64 {
+    all.sort_by(f64::total_cmp);
+    all[all.len() / 2]
+}
+
+/// Every call of the stream reads what the engine had bound for it: its own views and those that last, alone, in runs and by the tables' words.
+#[test]
+fn a_stream_of_calls_reads_what_was_bound_for_each() {
+    let codes: Option<Vec<Vec<u8>>> = (0..4)
+        .map(|k| {
+            let (run, raw) = (if k % 2 == 0 { "#define RUN" } else { "" }, if k / 2 == 1 { "packed_raw" } else { "plain_raw" });
+            compiled("cs_6_6", &format!("{run}\n#define raw {raw}\n{FINDS}{EVERYTHING}"))
+        })
+        .collect();
+    let Some(mut s) = codes.and_then(|codes| Stream::new(|k| codes[k % 4].clone())) else { return };
+    for round in 0..8 {
+        for n in 0..1024 {
+            s.set(1024 * round + n);
+            // SAFETY: the context is as the engine leaves it before a dispatch, and this is its thread.
+            unsafe { s.d.rec.dispatch([1, 1, 1], None) };
+        }
+        let found = s.d.results(1024 * 16);
+        for (n, found) in found.chunks(16).enumerate() {
+            assert_eq!(found[..14], s.finds[1024 * round + n], "call {n} of round {round}");
+        }
+        s.d.r.frame();
+    }
+    println!("{}", s.d.r.line());
+    s.d.rec.segment();
+    s.d.quiet();
+}
+
+/// What a call of such a stream costs, all of it and by its parts, in nanoseconds: the middle of many rounds.
+#[test]
+#[ignore = "takes its time, for its numbers"]
+fn what_a_stream_of_draws_costs() {
+    const ROUND: usize = 512;
+    let Some(code) = compiled("cs_6_6", "RWByteAddressBuffer o : register(u4, space1); [numthreads(1, 1, 1)] void main() { o.Store(0, 0); }") else { return };
+    let Some(mut s) = Stream::new(|_| code.clone()) else { return };
+    on_a_fast_core();
+    let rounds: usize = std::env::var("SUSPECT_TEST_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(400);
+    let mut whole = Vec::new();
+    // SAFETY: the processor's clock.
+    let now = || unsafe {
+        // (Behind all that came before it.)
+        std::arch::x86_64::_mm_lfence();
+        std::arch::x86_64::_rdtsc()
+    };
+    let (since, ticks) = (Instant::now(), now());
+    for round in 0..rounds {
+        // SAFETY (all below): the context is as the engine leaves it before a dispatch, and this is its thread.
+        assert!(unsafe { s.d.rec.begin() });
+        let mut spent = 0;
+        for n in 0..ROUND {
+            s.set(round * ROUND + n);
+            let began = now();
+            unsafe { s.d.rec.dispatch([0; 3], Some(HIGH + 0xf000)) };
+            spent += now() - began;
+        }
+        whole.push(spent as f64 / ROUND as f64);
+        s.over();
+    }
+    let per = since.elapsed().as_nanos() as f64 / (now() - ticks) as f64;
+    let ns = |all: &mut Vec<f64>| middle(std::mem::take(all)) * per;
+    let best = whole.iter().copied().fold(f64::MAX, f64::min) * per;
+    println!("a call {:.0} ns, at the best {best:.0}", ns(&mut whole));
+    println!("{}", s.d.r.line());
+    s.d.rec.segment();
+    assert!(s.d.r.whys.lock().unwrap().is_empty(), "{}", s.d.r.line());
 }

@@ -712,8 +712,8 @@ impl Card {
     /// Windows has `outside` bytes of what counts as the card's in ordinary memory ([`super::strayed`]), and we have `used` of the `room` there is. It
     /// does not say which. So when there is room again all textures of the files, which go first, move into new heaps, a few at a time: new memory is the
     /// card's. What stays outside after that is something else, or does not fit: only when more comes to it is it tried again. When the room runs out
-    /// meanwhile they stop, and begin again once there is some for as long as the first time. (`SUSPECT_NATIVE_FETCH_BACK=0`: it stays there; `whole`: they
-    /// never stop.)
+    /// meanwhile they stop, and begin again once there is some for as long as the first time. (Only where it is asked for:
+    /// [`super::strayed::comes_back`]. `SUSPECT_NATIVE_FETCH_BACK=whole`: they never stop.)
     pub(super) fn fetch_back(&self, outside: u64, used: u64, room: u64) {
         /// Whether they move at all, and whether they stop for want of room.
         static ASKED: OnceLock<(bool, bool)> = OnceLock::new();

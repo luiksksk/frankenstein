@@ -217,6 +217,12 @@ pub(super) enum Rule {
     /// dword the host waves count themselves with. The entry's comment names the wave-wide
     /// values and why each half-wave's own would be wrong.
     LanePairs,
+    /// [`Rule::LanePairs`], also where the program's first form is a 32-lane one (`LanePairs` is
+    /// tried only where that form still needs 64 lanes or is refused). For a program that reads the
+    /// first lane of a value where not every lane runs: the first form gives each half its own
+    /// first lane there (`v_readfirstlane_b32` in `lower`), which is the console's only where both
+    /// halves hold the same.
+    LanePairsFirst,
     /// A console wave64 compute program whose thread group is one console wave, on a host of
     /// 32-lane waves: before any approximate form, the program as the console runs it. The
     /// per-lane branches around its wave-wide values are taken by the whole console wave
@@ -365,6 +371,30 @@ const CUBE_ARRAYS: &[(u64, usize)] = include!("by_hash/cube_arrays.rs");
 /// (`lower`, `point_rounds`). Why: with the entries.
 const ROUNDED_POINT_SAMPLES: &[u64] = include!("by_hash/rounded_point_samples.rs");
 
+/// Programs that write a value to group memory under a branch and read it where the lanes have
+/// come together again, with nothing between the two: on the console the wave does one after the
+/// other, but a driver may read first. On every card a fence of the group's memory goes ahead of
+/// each access, as it does for every program of an Intel card ([`super::lds_fence`]); no thread
+/// waits.
+pub(super) const GROUP_FENCES: &[u64] = include!("by_hash/group_fences.rs");
+
+/// Whether program `h` is one of [`GROUP_FENCES`].
+pub fn fences_its_group(h: u64) -> bool {
+    GROUP_FENCES.contains(&h)
+}
+
+/// Where the two halves of a console wave must meet, in programs whose group is that one wave and
+/// whose code relies on its lanes moving together (`lower`, `Lower::view_barrier`): the byte offset
+/// of each instruction the group waits ahead of. What one half reads and the other replaces: with
+/// the entries. Only where the host's waves are of 32 lanes; one of 64 is the console's.
+/// (Origin: docs/credits.md of the classic renderer.)
+const HALVES_MEET: &[(u64, &[usize])] = include!("by_hash/halves_meet.rs");
+
+/// Whether program `h` is one of [`HALVES_MEET`].
+pub fn halves_meet(h: u64) -> bool {
+    HALVES_MEET.iter().any(|e| e.0 == h)
+}
+
 /// The lowering details switched on for one program. The default switches nothing on.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Lowering {
@@ -396,6 +426,10 @@ pub(super) struct Lowering {
     pub uint_buffer: Option<(u8, u32)>,
     /// [`UNCOUNTED`].
     pub uncounted: Option<Uncounted>,
+    /// [`GROUP_FENCES`].
+    pub group_fence: bool,
+    /// [`HALVES_MEET`].
+    pub halves_meet: &'static [usize],
 }
 
 /// A loop that leaves out what is past a fixed count, made to take it all. (From an earlier port, origin: NOTICE.md.)
@@ -425,7 +459,7 @@ pub(super) fn lowering(c: &Container) -> Lowering {
     lowering_of(hash(c))
 }
 
-fn lowering_of(h: u64) -> Lowering {
+pub(super) fn lowering_of(h: u64) -> Lowering {
     Lowering {
         alike: ALIKE.contains(&h),
         halves: HALF_WAVE_LDS.contains(&h),
@@ -443,6 +477,8 @@ fn lowering_of(h: u64) -> Lowering {
         uint_buffer: matches!(h, 0x9991e29feaa26e3e | 0x67353810417f6c19 | 0x4e9b58cc637d9272)
             .then_some((4, 480)),
         uncounted: UNCOUNTED.iter().find(|e| e.0 == h).map(|e| e.1),
+        group_fence: fences_its_group(h),
+        halves_meet: HALVES_MEET.iter().find(|e| e.0 == h && super::host_uses_wave32()).map_or(&[], |e| e.1),
     }
 }
 
@@ -471,6 +507,8 @@ thread_local! {
             rounded_points: false,
             uint_buffer: None,
             uncounted: None,
+            group_fence: false,
+            halves_meet: &[],
         }) };
 }
 
@@ -730,6 +768,7 @@ fn rules_digest_with_scoped(
             Rule::ConsoleBranches => 2,
             Rule::WaveWideMade => 3,
             Rule::LocalWaves => 4,
+            Rule::LanePairsFirst => 5,
         });
         any = true;
     }
@@ -738,7 +777,7 @@ fn rules_digest_with_scoped(
     if l != Lowering::default() {
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
-            bounded_scalar_reads, cube_array_sample, rounded_points, uint_buffer, own_part, uncounted,
+            bounded_scalar_reads, cube_array_sample, rounded_points, uint_buffer, own_part, uncounted, group_fence, halves_meet,
         } = l;
         push_tag!(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -780,6 +819,13 @@ fn rules_digest_with_scoped(
                 f.bool(is);
             });
         }
+        if group_fence {
+            f.u64(28);
+        }
+        if !halves_meet.is_empty() {
+            f.u64(27);
+            f.list(halves_meet, |f, &at| f.usize(at));
+        }
         any = true;
     }
     if idle_lds_reads_of(h) {
@@ -816,7 +862,7 @@ fn rules_digest_with_scoped(
         crate::gfx10::scan_features(&p.patched_code())
     });
     // (paired by name, or for its counters: `emit`'s `counts_in_order`)
-    let named = rule_of(h) == Some(Rule::LanePairs)
+    let named = matches!(rule_of(h), Some(Rule::LanePairs | Rule::LanePairsFirst))
         && program.is_none_or(|p| p.stage == crate::native::HwStage::Cs && p.wave64);
     if host_wave32 && (named || features.group_counters && program.is_some_and(super::one_console_wave)) {
         push_tag!(14);

@@ -165,6 +165,28 @@ impl Gpu {
         self.name.to_ascii_lowercase().contains("laptop")
     }
 
+    /// A desktop Radeon of the RX 400 and 500 series or an RX Vega, which draw without mesh shaders and rays: the model (Vega: 56, 64), by the name
+    /// ("Radeon RX 570 Series", "Radeon (TM) RX 480 Graphics"). An RX 570 and an RX 580 have the same device id, so that does not tell them apart.
+    pub fn old_radeon(&self) -> Option<u32> {
+        if self.vendor_id != AMD {
+            return None;
+        }
+        let name = letters_and_digits(&self.name).replace("RX", " RX ");
+        let mut words = name.split_whitespace().skip_while(|w| *w != "RX").skip(1);
+        let model = match words.next()? {
+            "VEGA" => return Some(words.next().and_then(|w| w.parse().ok()).unwrap_or(56)),
+            // (The 560X, the 580G.)
+            word => word.trim_end_matches(|c: char| c.is_ascii_alphabetic()),
+        };
+        (model.len() == 3 && model.starts_with(['4', '5'])).then(|| model.parse().ok()).flatten()
+    }
+
+    /// The upscaler's mode such a card begins with: 960x540 of 1920x1080, and 640x360 for the small ones (RX 460, 550, 560). Reckoned from what the cards
+    /// have, not measured: nobody has sent numbers of one.
+    fn old_radeon_mode(&self) -> Option<&'static str> {
+        self.old_radeon().map(|model| if matches!(model, 400..470 | 500..570) { "ultraperformance" } else { "performance" })
+    }
+
     /// The budget, or when unknown play-rig's estimate from the card's own memory (93.3 %).
     pub fn budget_or_estimate(&self) -> (u64, bool) {
         match self.budget_mb {
@@ -559,6 +581,16 @@ pub fn recommend(hw: &Hardware) -> Recommendation {
 
     match (hw.gpu.as_ref(), rtx) {
         (Some(_), Some((series, _))) => reasons.push(format!("RTX {series} series: DLSS")),
+        (Some(g), _) if let Some(mode) = g.old_radeon_mode() => {
+            set(&mut rows, CONSOLE, "series-s");
+            set(&mut rows, S_RES, if mode == "performance" { "540" } else { "360" });
+            set(&mut rows, DLSS, mode);
+            reasons.push(format!(
+                "{}: no mesh shaders and no rays, so Series S at {} with a 1920x1080 picture (reckoned, not measured)",
+                g.name,
+                if mode == "performance" { "960x540" } else { "640x360" }
+            ));
+        }
         (gpu, _) => {
             set(&mut rows, CONSOLE, "series-s");
             set(&mut rows, S_RES, "720");
@@ -1170,4 +1202,35 @@ fn monitor() -> Option<Monitor> {
     // SAFETY: a sized structure the call fills in; no device name: the main monitor.
     let ok = unsafe { EnumDisplaySettingsW(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut mode) } != 0;
     (ok && mode.dmPelsHeight > 0).then_some(Monitor { width: mode.dmPelsWidth, height: mode.dmPelsHeight, refresh_hz: mode.dmDisplayFrequency })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pc(vendor_id: u32, name: &str, dedicated_mb: u64) -> Hardware {
+        Hardware { gpu: Some(Gpu { name: name.into(), vendor_id, dedicated_mb, ..Gpu::default() }), ram_mb: 16 * 1024 - 100, ..Hardware::default() }
+    }
+
+    #[test]
+    fn an_old_radeon_is_told_by_its_name() {
+        let of = |name| pc(AMD, name, 4096).gpu.unwrap().old_radeon();
+        let old = ["Radeon RX 570 Series", "AMD Radeon RX 580 2048SP", "Radeon (TM) RX 480 Graphics", "Radeon RX570", "Radeon RX 560X", "Radeon RX Vega", "Radeon RX Vega 64"];
+        assert_eq!(old.map(of), [Some(570), Some(580), Some(480), Some(570), Some(560), Some(56), Some(64)]);
+        // Newer ones, the graphics of a processor, and nothing.
+        assert_eq!(["AMD Radeon RX 5700 XT", "AMD Radeon RX 7600", "AMD Radeon RX 550M Laptop", "AMD Radeon(TM) Graphics", "AMD Radeon(TM) Vega 8 Graphics", "RX", ""].map(of), [None, None, Some(550), None, None, None, None]);
+        assert_eq!(pc(NVIDIA, "Radeon RX 570", 4096).gpu.unwrap().old_radeon(), None);
+    }
+
+    #[test]
+    fn an_rx_570_begins_small() {
+        let picks = |vendor, name, mb| base_picks(&recommend(&pc(vendor, name, mb))).into_iter().map(|(_, value)| value).collect::<Vec<_>>();
+        assert_eq!(picks(AMD, "Radeon RX 570 Series", 4096), ["series-s", "1920x1080", "performance", "off", "2 levels down"]);
+        assert_eq!(picks(AMD, "Radeon RX 570 Series", 8192), ["series-s", "1920x1080", "performance", "off", "1 level down"]);
+        assert_eq!(picks(AMD, "Radeon RX 580 Series", 8192), ["series-s", "1920x1080", "performance", "off", "1 level down"]);
+        assert_eq!(picks(AMD, "Radeon RX 560 Series", 4096), ["series-s", "1920x1080", "ultra performance", "off", "2 levels down"]);
+        // The others' stay as they were.
+        assert_eq!(picks(AMD, "AMD Radeon RX 7600", 8192)[2], "quality");
+        assert_eq!(picks(NVIDIA, "NVIDIA GeForce RTX 3060", 12288)[2], "performance");
+    }
 }

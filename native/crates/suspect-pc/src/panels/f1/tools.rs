@@ -705,6 +705,59 @@ pub fn first_start_auto_detect(settings: &Path) {
     }
 }
 
+/// The first start with an old Radeon ([`rig::Gpu::old_radeon`]): what [`rig::recommend`] picks for it is written without a question, where the player
+/// has set nothing. (What a start has by itself is made for cards several times as fast.) Once, before the settings are read.
+pub fn first_start_old_radeon(settings: &Path) {
+    if offer_due(&super::menu_values(settings)) {
+        first_start_of(settings, &rig::detect());
+    }
+}
+
+fn first_start_of(settings: &Path, hw: &rig::Hardware) {
+    let Some(card) = hw.gpu.as_ref().filter(|gpu| gpu.old_radeon().is_some()) else { return };
+    let mut values = super::menu_values(settings);
+    let rec = rig::recommend(hw);
+    match write_first_start(settings, &rec, &mut values) {
+        Ok(written) => {
+            let written: Vec<_> = written.iter().map(|(key, value)| format!("{key} {value}")).collect();
+            tracing::info!("settings: the first start with {}: {} (F1 changes any of them)", card.name, if written.is_empty() { "all as the player has them".into() } else { written.join(", ") });
+            values.insert(rig::OFFERED_KEY.to_owned(), "1".to_owned());
+            if let Err(e) = write_menu_values(settings, &values) {
+                tracing::info!("could not note the picks in {} ({e})", super::menu_path(settings).display());
+            }
+        }
+        Err(e) => tracing::info!("settings: the picks for {} are not written ({e})", card.name),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn an_old_radeons_first_start_is_set_up_once_and_only_where_nothing_is_set() {
+    let folder = std::env::temp_dir().join(format!("suspect-old-radeon-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("settings.ini");
+    let pc = |vendor_id, name: &str| rig::Hardware { gpu: Some(rig::Gpu { name: name.into(), vendor_id, dedicated_mb: 4096, ..Default::default() }), ram_mb: 16_000, ..Default::default() };
+    let has = |key: &str| {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        super::file::File::parse(&text).entries().find(|e| e.key == key).map(|e| e.value.to_owned())
+    };
+    // Another card: nothing is written.
+    first_start_of(&file, &pc(rig::NVIDIA, "NVIDIA GeForce RTX 3060"));
+    assert!(!file.exists() && offer_due(&super::menu_values(&file)));
+    first_start_of(&file, &pc(rig::AMD, "Radeon RX 570 Series"));
+    assert_eq!((has("upscaler_mode").as_deref(), has("texture_detail").as_deref()), (Some("performance"), Some("2 levels down")));
+    assert_eq!(super::menu_values(&file).get("console").map(String::as_str), Some("series-s"));
+    assert!(!offer_due(&super::menu_values(&file)), "once");
+    // Whoever has chosen a picture keeps it.
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(&file, "upscaler_mode = native\n").unwrap();
+    first_start_of(&file, &pc(rig::AMD, "Radeon RX 570 Series"));
+    assert_eq!((has("upscaler_mode").as_deref(), has("texture_detail")), (Some("native"), None));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Writes `rec`'s picks the player has not set into the settings file at `settings` and the
 /// menu's own `values` (written by the caller), with the mark. The picks written.
 fn write_first_start(

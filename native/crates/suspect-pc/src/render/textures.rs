@@ -145,6 +145,8 @@ impl InPlace {
 /// A texture of ours.
 pub(crate) struct Tex {
     pub(crate) resource: ID3D12Resource,
+    /// At home it is in `DIRECT_QUEUE_COMMON`, not in `COMMON`: a target or depth, where nothing runs but on the graphics queue.
+    pub(crate) near: bool,
     /// Told apart for good (an object's address is used again).
     pub(crate) id: u32,
     /// The title's description it was made from.
@@ -489,6 +491,8 @@ impl Tex {
 struct Cards {
     /// Of [`STAND_INS`]: whether the other one is needed.
     stand_in: [bool; 3],
+    /// See [`Textures::on_one_queue`].
+    one_queue: bool,
     device: ID3D12Device10,
 }
 
@@ -572,7 +576,7 @@ impl Textures {
             r.is_err() || s.Support1.0 & both != both
         });
         Ok(Textures {
-            cards: Cards { stand_in, device: device.cast().map_err(err("the device is no ID3D12Device10"))? },
+            cards: Cards { stand_in, one_queue: false, device: device.cast().map_err(err("the device is no ID3D12Device10"))? },
             by_object: RwLock::default(),
             targets: RwLock::default(),
             copied: RwLock::default(),
@@ -659,11 +663,13 @@ impl Textures {
     }
 
     /// Memory of the card's for a texture, and the texture in it.
-    fn create(&self, title: &Shape, format: u32, flags: u32, casts: &[u32]) -> windows::core::Result<Option<ID3D12Resource>> {
+    fn create(&self, title: &Shape, format: u32, flags: u32, casts: &[u32], near: bool) -> windows::core::Result<Option<ID3D12Resource>> {
         let list: Vec<DXGI_FORMAT> = casts.iter().map(|&f| DXGI_FORMAT(f as i32)).collect();
         let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
         // SAFETY: a plain creation; the descriptions and the list live for the call.
-        unsafe { super::older::committed(&self.cards.device, &heap, &Self::describe(title, format, flags), &list) }
+        let layout = if near { D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON } else { D3D12_BARRIER_LAYOUT_COMMON };
+        // SAFETY: a plain creation; the descriptions and the list live for the call.
+        unsafe { super::older::committed_in(&self.cards.device, &heap, &Self::describe(title, format, flags), &list, layout) }
     }
 
     /// What such a texture takes on the card.
@@ -676,7 +682,7 @@ impl Textures {
     fn make_twins(&self, t: &Tex) -> Result<Arc<Twins>, String> {
         let mut of = [None, None];
         for (plane, twin) in of.iter_mut().enumerate().take(t.planes as usize) {
-            let made = self.create(&t.title, family(twin_format(t.format, plane as u32)), UNORDERED, &[]);
+            let made = self.create(&t.title, family(twin_format(t.format, plane as u32)), UNORDERED, &[], false);
             *twin = Some(made.map_err(|e| format!("{:?}, the one shaders write: {e}", t.title))?.ok_or("nothing came back")?);
         }
         if super::crash::watched() {
@@ -737,13 +743,15 @@ impl Textures {
     pub(crate) fn make(&self, title: Shape) -> Result<Tex, String> {
         let (format, mut casts, flags) = self.plan(&title);
         let mut used = format;
-        let mut made = self.create(&title, format, flags, &casts);
+        // (Not the twins of depth, which are neither.)
+        let near = self.cards.one_queue && flags & (TARGET | DEPTH) != 0;
+        let mut made = self.create(&title, format, flags, &casts, near);
         // (On a card with the older barriers it is made without a kind, and shows as all of its family; it goes by the kind it was meant to have.)
         if !super::older::on() && !matches!(made, Ok(Some(_))) && !casts.is_empty() {
             // Typeless shows as all of its family; only what other families read is lost.
             casts.clear();
             used = family(format);
-            made = self.create(&title, used, flags, &[]);
+            made = self.create(&title, used, flags, &[], near);
         }
         let resource = match made {
             Ok(Some(r)) => r,
@@ -755,7 +763,7 @@ impl Textures {
         // (A view of another family takes the device down there: that is a texture of its own.)
         let foreign = casts.iter().copied().find(|&c| super::older::on() && family(c) != family(used));
         if let Some(format) = foreign {
-            let made = self.create(&title, format, 0, &[]).map_err(|e| format!("{title:?}, to be read as format {format}: {e}"))?;
+            let made = self.create(&title, format, 0, &[], false).map_err(|e| format!("{title:?}, to be read as format {format}: {e}"))?;
             other = Some((format, made.ok_or("nothing came back")?));
             bytes += self.takes(&title, format, 0);
         }
@@ -776,12 +784,19 @@ impl Textures {
         }
         let twins = Twinned { bytes: of_twins, ..Default::default() };
         let tex =
-            Tex { resource, id, title: Shape { mips, ..title }, format: used, casts, other, flags, planes, twinned, twins, bytes, in_place: None, laid: 0, used: stale::Used::now() };
+            Tex { resource, near, id, title: Shape { mips, ..title }, format: used, casts, other, flags, planes, twinned, twins, bytes, in_place: None, laid: 0, used: stale::Used::now() };
         if twinned && !twins_when_written() {
             let twins = self.make_twins(&tex)?;
             *tex.twins.there.write().unwrap_or_else(|e| e.into_inner()) = Some(twins);
         }
         Ok(tex)
+    }
+
+    /// `one`: everything that uses these textures runs on the graphics queue. Targets and depth then rest in its own layout ([`Tex::near`]): on an
+    /// RX 6600 it takes 1 to 4 us to put one of 2560x1440 there and take it back, and 47 to 51 us by way of `COMMON` (`barriers_cost.rs`).
+    pub(crate) fn on_one_queue(mut self, one: bool) -> Textures {
+        self.cards.one_queue = one;
+        self
     }
 
     /// Whether the title's processor reads the texture in place, and where: the title lays those out in plain rows (which begin on 256 bytes, as a
@@ -1046,8 +1061,9 @@ impl Textures {
             shed.drain(..over).collect()
         };
         self.tell_of_many(done.iter().map(|g| g.bytes).chain(shed.iter().map(|(_, t)| t.bytes)).sum());
-        // (Freed outside the locks.)
-        drop((done, shed));
+        // (Freed outside the locks, and not by the engine's thread: [`super::away`].)
+        super::away::goes(done.into_iter().map(|g| g.tex));
+        super::away::goes(shed.into_iter().map(|(_, twins)| twins));
         if let Some(now) = stale::frame() {
             self.put_behind(now);
             if twins_when_written() && super::card::small() {

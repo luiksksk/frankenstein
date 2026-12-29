@@ -1,5 +1,14 @@
 //! The driver's compiles behind the game, kept off the processors a frame is made on (`SUSPECT_NATIVE_DRIVER_ASIDE`: on by itself on
-//! Intel's cards, whose driver kept four processors of a player's sixteen busy in the usual engine while a quarter of the sound came too late).
+//! Intel's cards, whose driver kept four processors of a player's sixteen busy in the usual engine while a quarter of the sound came too late, and with any
+//! card on a processor that has [`SLOW_ENOUGH`] slow cores or more).
+//!
+//! An RTX 4070 Laptop's driver took five to six of such a processor's 22 while somebody played. With this 1, 0 and 6 frames of a run's three laps took over
+//! 50 ms; without it 6, 3 and 13 in the run before and 13, 6 and 28 in the one after, at 38.8, 37.4 and 33.7 frames a second against 38.8, 38.5, 33.2 and
+//! 35.4, 33.8, 31.2.
+//!
+//! Where all cores are alike it is asked for (`SUSPECT_NATIVE_DRIVER_ASIDE=1`): on a Ryzen 5 5600GT with an RTX 3060 they took one to two of the twelve around the long frames and
+//! half to three quarters of one with this; 95 of 100 frames of three places came within 33.4 to 33.7, 31.5 to 32.5 and 30.9 ms in two runs with it, 34.2 to
+//! 35.0, 31.3 to 32.8 and 34.1 to 36.3 in three without; but one of the two had the longest stalls of all, while pipelines were awaited.
 //!
 //! For minutes after pipelines were made or read the driver compiles their programs again, better fitted to how they are used, on idle threads of
 //! Direct3D's ("D3D Background Thread N"). They run where a processor has nothing else to do: that may be the other half of a core the engine's
@@ -18,16 +27,18 @@ use windows_sys::Win32::System::Threading::{
 const SHARE: u32 = 8;
 /// The fewest processors for that.
 const LEAST: u32 = 12;
+/// So many slow cores have room for them: of fewer, the engine's own threads need each.
+const SLOW_ENOUGH: u32 = 4;
 
 fn asked_for() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| wanted(|name| std::env::var(name).ok(), super::figures::card_ids().is_some_and(|(vendor, ..)| vendor == 0x8086)))
+    *ON.get_or_init(|| wanted(|name| std::env::var(name).ok(), super::figures::card_ids().is_some_and(|(vendor, ..)| vendor == 0x8086), super::tick::slow_cores()))
 }
 
-/// What somebody said, by this engine's name first; without a word, whether it is a card of Intel's.
-fn wanted(said: impl Fn(&str) -> Option<String>, intels: bool) -> bool {
+/// What somebody said, by this engine's name first; without a word, whether it is a card of Intel's or there are slow cores enough.
+fn wanted(said: impl Fn(&str) -> Option<String>, intels: bool, slow: u64) -> bool {
     let said = ["SUSPECT_NATIVE_DRIVER_ASIDE", "SUSPECT_NATIVE_DRIVER_THREADS_ASIDE"].iter().filter_map(|name| said(name)).find(|v| !v.trim().is_empty());
-    said.map_or(intels, |v| ["1", "on", "true", "yes"].contains(&v.trim().to_ascii_lowercase().as_str()))
+    said.map_or(intels || slow.count_ones() >= SLOW_ENOUGH, |v| ["1", "on", "true", "yes"].contains(&v.trim().to_ascii_lowercase().as_str()))
 }
 
 /// Where they go, of the processors `allowed` with the slow ones `slow`. None: they stay where they are.
@@ -102,10 +113,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn by_itself_it_is_for_intels_cards() {
-        assert_eq!([true, false].map(|intels| wanted(|_| None, intels)), [true, false]);
-        assert!(!wanted(|name| (name == "SUSPECT_NATIVE_DRIVER_THREADS_ASIDE").then(|| "0".into()), true));
-        assert!(wanted(|name| Some(if name == "SUSPECT_NATIVE_DRIVER_ASIDE" { "1".into() } else { "0".into() }), false));
+    fn by_itself_it_is_for_intels_cards_and_where_slow_cores_are() {
+        assert_eq!([(true, 0), (false, 0), (false, 0x3000), (false, 0x3f_f000)].map(|(intels, slow)| wanted(|_| None, intels, slow)), [true, false, false, true]);
+        assert!(!wanted(|name| (name == "SUSPECT_NATIVE_DRIVER_THREADS_ASIDE").then(|| "0".into()), true, 0x3f_f000));
+        assert!(wanted(|name| Some(if name == "SUSPECT_NATIVE_DRIVER_ASIDE" { "1".into() } else { "0".into() }), false, 0));
     }
 
     #[test]

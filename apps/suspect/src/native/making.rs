@@ -61,8 +61,9 @@ pub(super) const STEPS: [Step; 1] = [
     // word for the kind of card, which got a second half: with another word everything is made again, and nothing is taken from the file before. 4, and 5 there: what Mandy found
     // for AMD's and Intel's cards, in most of theirs; for all, the light grid by the view's true size and the counts, branches and rounds of thirty more. 5 for every
     // card but NVIDIA's: the card divides whole numbers itself, as on NVIDIA's; the console's sequence had the light around black on walls and floors in
-    // the shade; and on AMD's no operation is `fast` any more.)
-    Step { file: "render.pack", tag: b"HUSTLER2", version: 5, nvidia: 5, amd: 5, label: "native.step.programs", room: 2 << 30, make: Some(super::programs::make), needed: true },
+    // the shade; and on AMD's no operation is `fast` any more. 6: the pixel programs that discard at the loops' limit alone test the depth first; for NVIDIA's
+    // cards only those are made again.)
+    Step { file: "render.pack", tag: b"HUSTLER2", version: 6, nvidia: 6, amd: 6, label: "native.step.programs", room: 2 << 30, make: Some(super::programs::make), needed: true },
 ];
 
 /// The files of a start on this kind of card: [`STEPS`], and on NVIDIA's cards with mesh shaders the forms of some programs that such a card is quicker
@@ -78,7 +79,7 @@ fn beside(build: &str, asked: impl Fn(&str) -> Option<String>) -> Vec<Step> {
     let (lanes, pairs) = (wanted("SUSPECT_NATIVE_SHADER_LANES"), wanted("SUSPECT_NATIVE_HALF_PAIRS"));
     let step = |file, number, room, make| Step { file, tag: b"HUSTLER2", version: number, nvidia: number, amd: number, label: "native.step.programs", room, make: Some(make), needed: false };
     let woven = lanes.then(|| step("render.woven.pack", 1, 64 << 20, super::programs::make_woven as fn(&Task) -> Result<()>));
-    let packed = pairs.then(|| step("render.packed.pack", if lanes { 2 } else { 1 }, 1 << 30, super::programs::make_packed as fn(&Task) -> Result<()>));
+    let packed = pairs.then(|| step("render.packed.pack", if lanes { 4 } else { 3 }, 1 << 30, super::programs::make_packed as fn(&Task) -> Result<()>));
     STEPS.into_iter().chain(woven).chain(packed).collect()
 }
 

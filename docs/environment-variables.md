@@ -569,7 +569,7 @@ Each row is read from the code named in its description; most are for investigat
 | `SUSPECT_NATIVE_BARRIERS_SETTLE` | `0` | on | Native renderer: `0` gives the card each change of a texture's layout step by step, also those that cancel out before a command. |
 | `SUSPECT_NATIVE_PC_RENDER_ROWS_ASKED` | `0` | on | Native renderer: `0` carries the rows of every texture the card writes to the game, also of those it never reads. |
 | `SUSPECT_NATIVE_PC_RENDER_PARTICLES_BOUND` | `0` | on | Native renderer: `0` gives the card the count of groups of the screen's particles as it is, however large. |
-| `SUSPECT_NATIVE_DRIVER_ASIDE` | `1`, `0` | unset (on for Intel's cards) | Native renderer: the driver's late compiles run on processors the frame does not need. |
+| `SUSPECT_NATIVE_DRIVER_ASIDE` | `1`, `0` | unset (on for Intel's cards, and on processors with four slow cores or more) | Native renderer: the driver's late compiles run on processors the frame does not need. |
 | `SUSPECT_NATIVE_SOONER_CURVES`, `_HIDDEN`, `_WAITS`, `_BALLS`, `_KEYS` | `0` | on | `0`: the game's own function runs in place of ours that does the same sooner. |
 | `SUSPECT_NATIVE_NO_FETCH` | `1` | unset | The launcher asks before it fetches NVIDIA's, AMD's or Intel's files, and fetches only what the settings use. |
 | `SUSPECT_NATIVE_LAUNCHER` | a file | unset | Set by the launcher for the game's program: itself, which fetches Intel's files for whoever picks XeSS in the menu. |

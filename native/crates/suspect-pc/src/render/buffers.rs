@@ -12,8 +12,10 @@ use std::time::Instant;
 use windows::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualQuery};
 
 use super::files;
+use super::rings;
 use super::slow::{self, On};
 use super::space::{GRANULE, Space, Wants};
+use super::written;
 use crate::system::{memory, pieces};
 use crate::title::get;
 
@@ -90,6 +92,7 @@ pub(crate) struct Buffers {
     /// Is told of bytes that the card finds somewhere else from now on ([`Space::hold`]): views of them may be there already.
     moved: Box<dyn Fn(u64, u64) + Send + Sync>,
     counts: Counts,
+    left: written::Left,
     whys: Mutex<HashMap<String, u64>>,
 }
 
@@ -126,7 +129,7 @@ fn readable(address: u64, len: u64) -> bool {
 
 impl Buffers {
     pub(crate) fn new(space: Arc<Space>, constants: Box<dyn Fn(usize) + Send + Sync>, moved: Box<dyn Fn(u64, u64) + Send + Sync>) -> Buffers {
-        Buffers { space, books: Mutex::default(), in_place: Mutex::default(), constants, moved, counts: Counts::default(), whys: Mutex::default() }
+        Buffers { space, books: Mutex::default(), in_place: Mutex::default(), constants, moved, counts: Counts::default(), left: Default::default(), whys: Mutex::default() }
     }
 
     fn in_place(&self) -> MutexGuard<'_, HashMap<usize, (u64, u64)>> {
@@ -185,6 +188,13 @@ impl Buffers {
         yes
     }
 
+    /// Where the bytes of a buffer lie that both use and that has memory of the card's: its processor does not see what the card writes.
+    pub(crate) fn on_card(&self, object: usize) -> Option<(u64, u64)> {
+        let held = self.books().by_object.get(&object).copied();
+        // SAFETY: an object in the books is alive: the engine says when one goes.
+        held.filter(|_| unsafe { self.seen(object) }.coherent())
+    }
+
     fn took(&self, began: Instant) {
         self.counts.microseconds.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
         slow::spent(On::Buffers, began.elapsed());
@@ -199,6 +209,7 @@ impl Buffers {
         // SAFETY: the caller's.
         let s = unsafe { self.seen(object) };
         self.let_go(object);
+        self.left.made(s.address);
         self.counts.made.fetch_add(1, Relaxed);
         if self.space.in_arena(s.address) {
             self.space.in_place(s.address, s.len);
@@ -212,7 +223,9 @@ impl Buffers {
             }
             return;
         }
-        let shown = if s.coherent() && self.may_be_shown(&s) {
+        // SAFETY: the caller's.
+        let alone = unsafe { rings::alone(get(object + 8), get(object + 0xc), s.bind) };
+        let shown = if s.coherent() && !alone && self.may_be_shown(&s) {
             match self.space.show(s.address, s.len, Wants::Buffer) {
                 Ok(true) => {
                     self.counts.shown.fetch_add(1, Relaxed);
@@ -260,11 +273,12 @@ impl Buffers {
         self.took(began);
     }
 
-    /// The processor is through with writing, by the engine's record of its lock (before the engine's own function ends that).
+    /// The processor is through with writing, by the engine's record of its lock (before the engine's own function ends that). `written`: how many bytes
+    /// from the first on it wrote, where that is known without the record ([`written::bytes`]).
     ///
     /// # Safety
     /// `lock` is a lock of the engine's (64 bytes), its object and the memory it hands out alive for the call.
-    pub(crate) unsafe fn unlocked(&self, lock: usize) {
+    pub(crate) unsafe fn unlocked(&self, lock: usize, written: Option<u64>) {
         const TO_READ: u8 = 1;
         // SAFETY: the caller's.
         let (from, object, mode) = unsafe { (get::<usize>(lock), get::<usize>(lock + 0x30), get::<u8>(lock + 0x3c)) };
@@ -300,8 +314,19 @@ impl Buffers {
         self.counts.parts.fetch_add(u64::from(part), Relaxed);
         // (Inside another object's bytes the pointer says where.)
         let address = if inside { from as u64 } else { s.address };
-        // SAFETY: the memory of the lock, or the part of it that was written.
-        unsafe { self.put(address + at, from + at as usize, len) };
+        // (Behind it nothing has changed since the unlock before, or since the buffer was made: the card has that.)
+        let len = match written.filter(|&w| !inside && !part && w < len) {
+            Some(written) => {
+                // SAFETY: the memory of the lock.
+                unsafe { self.left.out(address, from, written, len) };
+                written
+            }
+            None => len,
+        };
+        if len != 0 {
+            // SAFETY: the memory of the lock, or the part of it that was written.
+            unsafe { self.put(address + at, from + at as usize, len) };
+        }
         self.took(began);
     }
 
@@ -326,6 +351,7 @@ impl Buffers {
     }
 
     fn let_go(&self, object: usize) -> bool {
+        rings::gone(object);
         let both = self.in_place().remove(&object);
         if let Some((address, len)) = both {
             self.space.no_longer(address, len);
@@ -342,7 +368,7 @@ impl Buffers {
         let gone: Vec<(u64, u64)> = {
             let mut b = self.books();
             let objects: Vec<usize> = b.by_address.range((address, 0)..(address + len.max(1), 0)).map(|((_, object), _)| *object).collect();
-            objects.into_iter().filter_map(|o| b.remove(o)).collect()
+            objects.into_iter().inspect(|&o| rings::gone(o)).filter_map(|o| b.remove(o)).collect()
         };
         let both: Vec<_> = self.in_place().extract_if(|_, (a, _)| a.wrapping_sub(address) < len.max(1)).map(|(_, bytes)| bytes).collect();
         both.into_iter().for_each(|(address, len)| self.space.no_longer(address, len));
@@ -403,7 +429,8 @@ impl Buffers {
             n(&c.bytes) >> 20,
             n(&c.microseconds) as f64 / 1000.0,
             self.whys.lock().unwrap_or_else(|e| e.into_inner()),
-        )
+        ) + &self.left.line()
+            + &rings::line()
     }
 }
 
@@ -505,13 +532,26 @@ mod tests {
         assert_eq!(buffers.books().by_object[&at(&a)], ((m + 0x100) as u64, 32));
         // Written again, but the lock says only which part; then all of it; a lock to read changes nothing.
         put(m + 0x100, [10u32, 20, 30, 40, 50]);
-        unsafe { buffers.unlocked(lock(m + 0x100, at(&a), [4, 12], 2).as_ptr() as usize) };
+        unsafe { buffers.unlocked(lock(m + 0x100, at(&a), [4, 12], 2).as_ptr() as usize, None) };
         assert_eq!([0, 4, 8, 12].map(|i| on_card(m + 0x100 + i)), [1, 20, 30, 4]);
         put(m + 0x100, [11u32, 21]);
-        unsafe { buffers.unlocked(lock(m + 0x100, at(&a), [0, 0], 1).as_ptr() as usize) };
+        unsafe { buffers.unlocked(lock(m + 0x100, at(&a), [0, 0], 1).as_ptr() as usize, None) };
         assert_eq!(on_card(m + 0x100), 1);
-        unsafe { buffers.unlocked(lock(m + 0x100, at(&a), [0, 0], 2).as_ptr() as usize) };
+        unsafe { buffers.unlocked(lock(m + 0x100, at(&a), [0, 0], 2).as_ptr() as usize, None) };
         assert_eq!([0, 4, 8].map(|i| on_card(m + 0x100 + i)), [11, 21, 30]);
+        // How far it wrote is known without the lock: that much is copied, and never more than there is.
+        put(m + 0x100, [13u32, 23, 33]);
+        unsafe { buffers.unlocked(lock(m + 0x100, at(&a), [0, 0], 2).as_ptr() as usize, Some(8)) };
+        assert_eq!([0, 4, 8].map(|i| on_card(m + 0x100 + i)), [13, 23, 30]);
+        unsafe { buffers.unlocked(lock(m + 0x100, at(&a), [0, 0], 2).as_ptr() as usize, Some(0)) };
+        assert_eq!(on_card(m + 0x108), 30);
+        unsafe { buffers.unlocked(lock(m + 0x100, at(&a), [8, 12], 2).as_ptr() as usize, Some(4)) };
+        assert_eq!(on_card(m + 0x108), 33);
+        put(m + 0x108, 34u32);
+        unsafe { buffers.unlocked(lock(m + 0x100, at(&a), [0, 0], 2).as_ptr() as usize, Some(1 << 40)) };
+        assert_eq!(on_card(m + 0x108), 34);
+        put(m + 0x100, [11u32, 21, 30]);
+        unsafe { buffers.unlocked(lock(m + 0x100, at(&a), [0, 0], 2).as_ptr() as usize, None) };
         // Without a lock.
         put(m + 0x100, 12u32);
         unsafe { buffers.filled(at(&a)) };
@@ -559,7 +599,7 @@ mod tests {
         unsafe { buffers.created(at(&c)) };
         put(m + 0x200, 6u32);
         assert_eq!(on_card(m + 0x200), 5);
-        unsafe { buffers.unlocked(lock(m + 0x200, at(&c), [0, 0], 2).as_ptr() as usize) };
+        unsafe { buffers.unlocked(lock(m + 0x200, at(&c), [0, 0], 2).as_ptr() as usize, None) };
         assert_eq!(on_card(m + 0x200), 6);
 
         // Constants: the record is passed on.

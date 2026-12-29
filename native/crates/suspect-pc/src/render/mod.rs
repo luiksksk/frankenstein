@@ -20,6 +20,7 @@
 //!   [`listing`]: what was drawn, [`figures`]: what the player's panel shows of it, [`crash`]: what the card was at when it stopped, [`driver`]: what the driver does about pipelines,
 //!   [`broken`]: those its compiler crashes on.
 mod ahead;
+mod away;
 pub mod bindings;
 mod broken;
 pub(crate) mod buffers;
@@ -113,6 +114,7 @@ pub(crate) mod rays;
 pub(crate) mod read_back;
 pub(crate) mod recorder;
 mod rectangles;
+mod rings;
 mod rows_asked;
 mod runaway;
 pub(crate) mod reflex;
@@ -151,6 +153,7 @@ mod turns;
 pub(crate) mod views;
 pub(crate) mod warp;
 mod work;
+mod written;
 pub mod woven;
 pub(crate) mod xess;
 #[cfg(test)]

@@ -4,7 +4,7 @@
 
 Programa para rodar no Windows a **sua própria cópia** do jogo. É uma versão modificada do Suspect Native 3.0.1, que vem do Darner. Não tem relação com a Rockstar Games nem com a Take-Two, e não é oficial do Suspect nem do Darner.
 
-> **Qual versão baixar?** A versão normal é a [0.2.2](https://github.com/luiksksk/frankenstein/releases/tag/v0.2.2). Para **RX 400, RX 500 e Vega** existe a [0.2.3, de teste](https://github.com/luiksksk/frankenstein/releases/tag/v0.2.3): ela tenta abrir o jogo nessas placas, que a 0.2.2 recusa. **Ainda não foi testada numa RX 580 de verdade.** O código desta página é o da 0.2.3.
+> **Qual versão baixar?** A versão normal é a [0.2.2](https://github.com/luiksksk/frankenstein/releases/tag/v0.2.2). Para **RX 400, RX 500 e Vega** existe a [0.2.4, de teste](https://github.com/luiksksk/frankenstein/releases/tag/v0.2.4): ela tenta abrir o jogo nessas placas, que a 0.2.2 recusa, e já começa com opções leves. **Ainda não temos retorno de uma RX 570 ou RX 580 de verdade.** O código desta página é o da 0.2.4.
 
 **O jogo não vem junto: você precisa ter a sua cópia.** Quase todos os shaders são gerados no seu PC, a partir dela. Uma parte menor já vem no programa: são versões corrigidas herdadas do Suspect Native e do Darner, escritas a partir dos shaders do jogo.
 
@@ -59,7 +59,7 @@ RTX 3060 12 GB com o jogo limitado a 7 GB de memória de vídeo, que é mais ou 
 - Windows 10 ou 11 de 64 bits, com o driver de vídeo atualizado.
 - A versão **1.0.2.1** do jogo. Outras versões são recusadas.
 - [Visual C++ 2015-2022 x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- Placa com Direct3D 12 e Shader Model 6.6. A 0.2.2 também exige *enhanced barriers*, que RX 400, RX 500 e Vega não têm; a 0.2.3 de teste não exige. Se faltar algo, o programa diz o que é.
+- Placa com Direct3D 12 e Shader Model 6.6. A 0.2.2 também exige *enhanced barriers*, que RX 400, RX 500 e Vega não têm; a 0.2.4 de teste não exige. Se faltar algo, o programa diz o que é.
 - Espaço livre: uns 5 GB para começar e até 8 GB quando todos os shaders estiverem prontos. Em placas NVIDIA, até 3 GB disso ficam no `C:`, no cache do driver.
 - Resizable BAR ligado na BIOS ajuda bastante.
 
@@ -96,7 +96,7 @@ Get-FileHash .\frankenstein.exe -Algorithm SHA256
 
 Código da versão 0.2.2: `b4efacb5164fbed62903daaabd026f14cb56bb38f3745a5eefe99e04211a7710`
 
-Código da versão 0.2.3 (teste): `16660251697f7fab3155975ef0146bea8b1f3624a37414f11fdbbc0104a74c3d`
+Código da versão 0.2.4 (teste): `2818312ea755ef3a96a6d6ccb58e22ed718ed32b3c6242b3979756a643cff3a1`
 
 - **Segunda opinião:** você pode enviar o arquivo ao [VirusTotal](https://www.virustotal.com/). Um ou outro antivírus pode dar alarme falso, porque o programa não tem assinatura digital e troca o próprio arquivo ao atualizar.
 
@@ -113,7 +113,7 @@ O programa não tem telemetria e não envia dados seus. Ele acessa a internet pa
 | RTX 3060 12 GB | Testada |
 | Outras RTX, RX 6000 ou mais nova, Intel Arc | **Não testadas nesta versão** |
 | GTX 10, GTX 16, RX 5000 | **Não testadas.** Podem não abrir, travar ou ter falhas de imagem |
-| RX 400, RX 500, Vega | Não abrem na 0.2.2. A 0.2.3 de teste tenta, mas **o jogo ainda não foi aberto numa placa dessas** |
+| RX 400, RX 500, Vega | Não abrem na 0.2.2. A 0.2.4 de teste tenta, mas **o jogo ainda não foi aberto numa placa dessas** |
 
 ### Números medidos
 
@@ -168,7 +168,7 @@ Frankenstein is a beta fan project that runs **your own copy** of the game (vers
 - Put `frankenstein.exe` next to `game_scarlett_master.exe` and double-click it. The first start compiles shaders and takes a while.
 - Only tested on an RTX 3060 12 GB. Support for cards without mesh shaders is experimental and has never run on a real one. **We are looking for testers.**
 - Stutters can still happen, mostly in the first sessions. Places you have not visited yet can pause for a few seconds until background preparation is done; set `SUSPECT_NATIVE_FULL_PREPARE=1` to prepare everything before playing (about 21 minutes here).
-- **0.2.3 is a test version for RX 400, RX 500 and Vega cards**, which 0.2.2 refuses because their driver has no enhanced barriers. It has not been run on a real RX 580 yet. Everyone else should stay with 0.2.2. The source on this page is that of 0.2.3.
+- **0.2.4 is a test version for RX 400, RX 500 and Vega cards**, which 0.2.2 refuses because their driver has no enhanced barriers. At its first start it begins with light settings on those cards. It has not been confirmed on a real RX 570 or RX 580 yet. Everyone else can stay with 0.2.2. The source on this page is that of 0.2.4.
 - **New in 0.2.2:** on AMD cards, the source of the black walls and floors in the shade is found: the game divides whole numbers by an approximation made for the console, which comes out wrong on a PC in one of the programs for the light around. The card now divides itself, as it already did on NVIDIA cards. We saw the same black surfaces on an RTX 3060 with the shaders for AMD cards, and they are gone there with the fix; it is not yet confirmed on an AMD card. The shaders are made once more on AMD and Intel cards; a new preset, *Medium-high* (*High*, the Xbox Series X settings, at 1920x1080; it looks almost the same as *Medium*, which is faster and the one to use on 8 GB cards); less video memory used; more shaders made before play, so fewer first-time stutters with the higher presets; less processor work with ray tracing off; two precautions for RX 7000 cards by way of the Mandy project, not tested here because we have no AMD card. Measured on an RTX 3060 limited to 7 GB, DLSS quality, ray tracing off, one session each: Medium 37.9 fps, Medium-high 34.3, High 29.9.
 - **In 0.2.1:** the DLSS (RTX cards only), FSR and XeSS files are downloaded without asking, from NVIDIA's, AMD's and Intel's own GitHub (`SUSPECT_NATIVE_NO_FETCH=1` brings the question back); picking XeSS in the F1 menu works at once, without a restart; XeSS frame generation still needs one. Fixes for black textures and for the lighting on AMD cards: they pass our tests, but we have no AMD card to confirm them in the game. Frame generation tries again after running out of memory instead of staying off. XeSS upscaling, frame generation (2x) and the download ran in the game here, in short sessions on an RTX 3060. The first start takes longer than usual.
 - Back up your save first. Report problems in Issues with your GPU, RAM and driver version.

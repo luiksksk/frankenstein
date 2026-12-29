@@ -112,6 +112,17 @@ pub(super) fn broken(device: &ID3D12Device, folder: Option<&Path>) -> Option<Bro
     Some(broken)
 }
 
+/// Whether targets and depth rest in the graphics queue's own layout ([`Textures::on_one_queue`]): with AMD's cards, which gain by it (no other maker's
+/// is known to), or as `SUSPECT_NATIVE_PC_RENDER_NEAR` has it; never with a second queue.
+fn rest_near(one_queue: bool, amds: bool, asked: Option<&str>) -> bool {
+    one_queue
+        && match asked.map(str::trim) {
+            Some("0") => false,
+            Some("1") => true,
+            _ => amds,
+        }
+}
+
 /// The driver would fill the PC over one pipeline: the game begins again without it. (If it could not be put on the list, that would happen again and
 /// again: then the game only ends.)
 fn without_it(is_listed: bool) {
@@ -137,7 +148,11 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let most = std::env::var("SUSPECT_NATIVE_PC_RENDER_PIPELINES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or_else(kept_here);
     let pipelines = Pipelines::with(&device, pack.clone(), PIPELINE_THREADS, compiled)?.at_most(most).without(broken(&device, folder.as_deref())).guarded(without_it);
     let space = Arc::new(Space::new(&device)?);
-    let textures = Arc::new(Textures::new(&device)?);
+    // (The older barriers have no such layout.)
+    let one = crate::engine::threads::one_queue() && !super::older::on();
+    let near = rest_near(one, card::radeon().is_some(), std::env::var("SUSPECT_NATIVE_PC_RENDER_NEAR").ok().as_deref());
+    tracing::info!("PC renderer: targets and depth rest in {}", if near { "the graphics queue's own layout" } else { "COMMON" });
+    let textures = Arc::new(Textures::new(&device)?.on_one_queue(near));
     // (Before the first frame nobody has asked how much memory there is: [`card::small`] does not know yet.)
     card::look();
     let tables = Arc::new(space.near(tables_bytes(std::env::var("SUSPECT_NATIVE_RENDER_TABLES_MB").ok().as_deref(), card::small()))?);
@@ -172,6 +187,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let thread = |name: String, f: Box<dyn FnOnce() + Send>| {
         std::thread::Builder::new().name(name).spawn(f).map(drop).map_err(|e| format!("PC renderer: a thread: {e}"))
     };
+    thread("pc-away".into(), Box::new(super::away::work))?;
     {
         let f = files.clone();
         thread("pc-files".into(), Box::new(move || f.work()))?;
@@ -185,14 +201,20 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         return Err("PC renderer: it is there already".into());
     }
     if let Some(folder) = folder {
-        let known = known(places);
-        thread("pc-met".into(), Box::new(move || met.work(&folder, &known)))?;
+        let (known, r) = (known(places), r.clone());
+        // (Behind what draws wait for, on the threads that make those.)
+        thread("pc-met".into(), Box::new(move || {
+            let make = |of: &_| drop(r.programs.pipelines.prepare(of, false));
+            met.work(&folder, &known, if super::met::Met::makes_at_once() { Some(&make) } else { None });
+        }))?;
     }
     {
         let l = lists.clone();
         thread("pc-landed".into(), Box::new(move || l.work()))?;
         let l = lists.clone();
         thread("pc-lists".into(), Box::new(move || l.make_ready()))?;
+        let r = r.clone();
+        thread("pc-beside".into(), Box::new(move || r.programs.beside_work()))?;
     }
     {
         let (r, mapper) = (r.clone(), r.space.mapper().clone());
@@ -277,6 +299,13 @@ fn alive(beats: &AtomicU64, waiting: u64, since: Option<Instant>) -> Option<Inst
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn targets_rest_near_with_amds_cards_and_never_beside_a_second_queue() {
+        assert_eq!([true, false].map(|amds| rest_near(true, amds, None)), [true, false]);
+        assert_eq!([("0", true), ("1", false), (" 1 ", false), ("what", true)].map(|(asked, amds)| rest_near(true, amds, Some(asked))), [false, true, true, true]);
+        assert!(![None, Some("1")].iter().any(|&asked| rest_near(false, true, asked)));
+    }
 
     #[test]
     fn a_small_card_has_a_shorter_buffer_for_tables() {

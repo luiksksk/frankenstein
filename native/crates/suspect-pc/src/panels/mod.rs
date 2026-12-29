@@ -175,6 +175,11 @@ pub(crate) fn over(size: [u32; 2]) -> Vec<Arc<Pane>> {
     if ANY.load(Acquire) { lock(&PANES).clone() } else { Vec::new() }
 }
 
+/// What a card needs at its first start is written into the settings, before anybody reads them.
+pub fn first_start(settings: &std::path::Path) {
+    f1::first_start(settings);
+}
+
 /// The menu reads what the player chose in it. (`settings`: the file they are in, which has been read.)
 pub fn load(settings: std::path::PathBuf) {
     f1::load(settings);

@@ -5,7 +5,7 @@
 //! is another pipeline.
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use super::ahead::{Drawn, Wanted};
@@ -20,6 +20,26 @@ use super::slow::{self, On};
 
 /// After so many turns what was drawn with in them is written down ([`Drawn::lately`]).
 const LATELY: u32 = 120;
+
+/// How many of the pipelines this PC drew with a start makes, where so many may stay ([`super::pipelines::kept_with`]). The rest of the room is for what is
+/// new. A PC with 32 GB or more leaves a sixteenth: one that had drawn with 6,661 left 517 of them out, and in play each came from disk while a frame waited
+/// for it, up to 17 of them behind each other. One with less memory leaves a quarter: each takes 0.3 to 0.5 MB of it.
+/// `nearly_all`: it has that much, and [`nearly_all`].
+fn at_start(most: usize, nearly_all: bool) -> usize {
+    if !nearly_all { most * 3 / 4 } else { most * 15 / 16 }
+}
+
+/// `SUSPECT_NATIVE_PC_RENDER_START_MOST=0`: a PC with 32 GB leaves a quarter of the room too.
+fn nearly_all() -> bool {
+    static ON: LazyLock<bool> = LazyLock::new(|| {
+        let on = std::env::var("SUSPECT_NATIVE_PC_RENDER_START_MOST").map_or(true, |v| v.trim() != "0");
+        if !on {
+            tracing::info!("PC renderer: a start makes three quarters of the pipelines that may stay, whatever memory the PC has (SUSPECT_NATIVE_PC_RENDER_START_MOST=0)");
+        }
+        on
+    });
+    *ON
+}
 
 /// What the engine's object stands for.
 pub(crate) struct Program {
@@ -82,6 +102,8 @@ pub(crate) struct Programs {
     drawn: Option<Drawn>,
     pub(crate) counts: Counts,
     failed: Mutex<Vec<String>>,
+    /// What draws wait for: those met beside it are asked for on a thread of its own ([`Self::bring_beside`]).
+    waited_for: (Mutex<Vec<Wanted>>, Condvar),
 }
 
 #[derive(Default)]
@@ -93,6 +115,8 @@ pub(crate) struct Counts {
     pub(crate) late: AtomicU64,
     pub(crate) without: AtomicU64,
     waited_us: AtomicU64,
+    /// Made because a draw waited for one that earlier runs met beside them.
+    beside: AtomicU64,
     /// Threads whose draw waits now.
     standing: AtomicU64,
 }
@@ -116,7 +140,7 @@ impl Program {
 
 impl Programs {
     pub(crate) fn new(pipelines: Pipelines, describe: Describe, wait: Duration) -> Programs {
-        Programs { pipelines, has_raw: Box::new(|_| false), describe, by_object: RwLock::default(), wait, drawn: None, counts: Counts::default(), failed: Mutex::default() }
+        Programs { pipelines, has_raw: Box::new(|_| false), describe, by_object: RwLock::default(), wait, drawn: None, counts: Counts::default(), failed: Mutex::default(), waited_for: Default::default() }
     }
 
     /// With the raw forms of `pack`.
@@ -131,7 +155,7 @@ impl Programs {
 
     /// Makes what was drawn with in earlier runs, the first of `before` first, and leaves room for what is new. (Behind what a draw waits for.)
     pub(crate) fn ahead(&self, before: &[Wanted]) {
-        for (of, quad) in before.iter().take(self.pipelines.most() * 3 / 4) {
+        for (of, quad) in before.iter().take(at_start(self.pipelines.most(), super::pipelines::much_memory() && nearly_all())) {
             drop(self.pipelines.front(of, false));
             drop(self.pipelines.prepare(of, *quad));
         }
@@ -233,11 +257,18 @@ impl Programs {
         // (Both are asked for before the one or the other is waited for.)
         let there = self.pipelines.want(made);
         if let Some(front) = &p.front
-            && !self.is_there(&front.made, &|| drop(self.pipelines.front(&p.of, true)))
+            && !self.is_there(&front.made, &|| {
+                drop(self.pipelines.front(&p.of, true));
+                self.ask_beside(&p.of, quad);
+            })
         {
             return None;
         }
-        (there || self.is_there(made, &|| drop(self.pipelines.get(&p.of, quad)))).then_some(made)
+        let again = || {
+            drop(self.pipelines.get(&p.of, quad));
+            self.ask_beside(&p.of, quad);
+        };
+        (there || self.is_there(made, &again)).then_some(made)
     }
 
     /// Whether a pipeline a draw wants is made, or is while that waits for it. `again` asks for it once more.
@@ -274,6 +305,49 @@ impl Programs {
         there
     }
 
+    /// A draw waits for a pipeline. To look at more than a hundred beside it takes a while, so the draw only says which one it is.
+    fn ask_beside(&self, of: &Pipeline, quad: bool) {
+        /// More than that at once are left out: they lie beside each other anyway.
+        const MOST: usize = 64;
+        if self.drawn.is_none() || self.wait.is_zero() {
+            return;
+        }
+        let mut asked = self.waited_for.0.lock().unwrap_or_else(|e| e.into_inner());
+        if asked.len() < MOST {
+            asked.push((of.clone(), quad));
+            self.waited_for.1.notify_one();
+        }
+    }
+
+    /// Asks for what lies beside those that draws waited for since the last time.
+    pub(crate) fn bring_beside(&self) {
+        let asked = std::mem::take(&mut *self.waited_for.0.lock().unwrap_or_else(|e| e.into_inner()));
+        asked.iter().for_each(|(of, quad)| self.beside(of, *quad));
+    }
+
+    /// [`Self::bring_beside`] whenever there is something: what one thread does.
+    pub(crate) fn beside_work(&self) {
+        loop {
+            let asked = self.waited_for.0.lock().unwrap_or_else(|e| e.into_inner());
+            drop(self.waited_for.1.wait_while(asked, |asked| asked.is_empty()).unwrap_or_else(|e| e.into_inner()));
+            self.bring_beside();
+        }
+    }
+
+    /// A draw waits for a pipeline: has those made that earlier runs met beside it. Only what is kept on disk: whoever has no more than the one to
+    /// compile gets the processor for that.
+    fn beside(&self, of: &Pipeline, quad: bool) {
+        let kept = |of: &Pipeline, quad: bool| self.pipelines.missing(of, quad).is_ok_and(|(what, _)| what == super::pipelines::Missing::Nothing);
+        let Some(drawn) = self.drawn.as_ref().filter(|_| !self.wait.is_zero()) else { return };
+        let mut others = drawn.beside(of, quad, self.pipelines.turn_now(), super::pipelines::STAYS).peekable();
+        if others.peek().is_some() && kept(of, quad) {
+            others.filter(|(of, quad)| kept(of, *quad)).for_each(|(of, quad)| {
+                self.counts.beside.fetch_add(1, Relaxed);
+                drop(self.pipelines.prepare(of, *quad));
+            });
+        }
+    }
+
     fn say(&self, why: &str) {
         let mut f = self.failed.lock().unwrap_or_else(|e| e.into_inner());
         if f.len() < 40 && !f.iter().any(|w| w == why) {
@@ -308,7 +382,7 @@ impl Programs {
         format!(
             "pipelines: {} objects of the engine's ({} not understood), {} made in {:.0} ms of threads (longest {:.0} ms), {} of them from disk in {:.0} ms, {} gone again ({} \
              may stay), {} waiting, {} failed; \
-             {} draws left out until theirs is there, {} for good; waited {} ms; {} root signatures; {}; {} drawn with so far, in all runs",
+             {} draws left out until theirs is there, {} for good; waited {} ms; {} root signatures; {}; {} drawn with so far, in all runs; {} asked for beside one a draw waited for",
             n(&c.objects),
             n(&c.unknown),
             s.made,
@@ -325,7 +399,22 @@ impl Programs {
             n(&c.waited_us) / 1000,
             s.signatures,
             self.pipelines.kept(),
-            self.drawn.as_ref().map_or(0, Drawn::len)
+            self.drawn.as_ref().map_or(0, Drawn::len),
+            n(&c.beside)
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::at_start;
+    use crate::render::pipelines::kept_with;
+
+    #[test]
+    fn a_start_makes_nearly_all_that_a_pc_with_32_gb_drew_with() {
+        let of = |nearly_all| [32, 64].map(|gb: u64| at_start(kept_with(gb << 30, 0), nearly_all));
+        assert_eq!((of(true), of(false)), ([7_680, 15_360], [6_144, 12_288]));
+        // 16 GB, most of it free: as many stay, three quarters of them come at the start.
+        assert_eq!(at_start(kept_with(16 << 30, 12 << 30), false), 6_144);
     }
 }

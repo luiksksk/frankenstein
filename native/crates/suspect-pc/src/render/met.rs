@@ -16,14 +16,19 @@ use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THR
 use super::ahead::name_of;
 use super::compiled::Name;
 use super::created;
+use super::desc::Pipeline;
 use super::pack::Pack;
 
 /// This PC's own list, and the programs: behind a tag of eight bytes each one behind its length.
 pub(super) const PIPELINES: &str = "created.bin";
 const PROGRAMS: &str = "programs-wanted.bin";
 const PROGRAMS_TAG: &[u8; 8] = b"VICPSHD1";
-/// How often what is new is looked through.
-const OFTEN: Duration = Duration::from_secs(2);
+/// How often what is new is looked through. (Often: a draw may want it soon.)
+const OFTEN: Duration = Duration::from_millis(100);
+/// The same where nothing is made at once.
+const SELDOM: Duration = Duration::from_secs(2);
+/// So many that no list has are made at once in a run. (After an update of the game there may be thousands: those are for the step before play.)
+const AT_ONCE: u64 = 256;
 
 /// A program's stage, by its number ([`created`]), its hash and its code as the engine has it.
 type Wanted = (u8, u64, Vec<u8>);
@@ -61,14 +66,24 @@ impl Met {
         }
     }
 
-    /// Writes down what is new, into `folder`, until the process ends. `lists`: those there are, with this PC's own.
-    pub(super) fn work(&self, folder: &Path, lists: &[PathBuf]) {
+    /// `SUSPECT_NATIVE_PC_RENDER_MET_AHEAD=0`: what no list has is only written down, and compiled when a draw wants it.
+    pub(super) fn makes_at_once() -> bool {
+        let on = std::env::var("SUSPECT_NATIVE_PC_RENDER_MET_AHEAD").map_or(true, |v| v.trim() != "0");
+        if !on {
+            tracing::info!("PC renderer: a pipeline that no list has is compiled when a draw wants it (SUSPECT_NATIVE_PC_RENDER_MET_AHEAD=0)");
+        }
+        on
+    }
+
+    /// Writes down what is new, into `folder`, until the process ends. `lists`: those there are, with this PC's own. `make` has the pipeline of one that no
+    /// list had made beside the game (`None`: nobody does): nothing has compiled it, and a draw that comes first waits for all of that (442 ms for one in play).
+    pub(super) fn work(&self, folder: &Path, lists: &[PathBuf], make: Option<&dyn Fn(&Pipeline)>) {
         // SAFETY: a plain call on the thread itself.
         let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
         match Book::open(folder, lists) {
             Ok(mut book) => loop {
-                self.look(&mut book);
-                std::thread::sleep(OFTEN);
+                self.look(&mut book, make.unwrap_or(&|_| ()));
+                std::thread::sleep(if make.is_some() { OFTEN } else { SELDOM });
             },
             Err(why) => {
                 tracing::warn!(why, "PC renderer: pipelines of this PC's own are not written down");
@@ -80,10 +95,13 @@ impl Met {
         }
     }
 
-    fn look(&self, book: &mut Book) {
+    fn look(&self, book: &mut Book, make: &dyn Fn(&Pipeline)) {
         let new = std::mem::take(&mut *self.new.lock().unwrap_or_else(PoisonError::into_inner));
-        let unheard = new.iter().filter(|words| book.pipeline(words)).count();
-        self.unheard.fetch_add(unheard as u64, Relaxed);
+        for of in new.iter().filter_map(|words| book.pipeline(words)) {
+            if self.unheard.fetch_add(1, Relaxed) < AT_ONCE {
+                make(&of);
+            }
+        }
         let programs = std::mem::take(&mut self.without.lock().unwrap_or_else(PoisonError::into_inner).1);
         programs.iter().for_each(|(_, hash, code)| book.program(*hash, code));
     }
@@ -125,17 +143,17 @@ impl Book {
         Ok(Book { pipelines, known, programs: (folder.join(PROGRAMS), HashSet::new()) })
     }
 
-    /// Whether it is in no list. Then it is in this one from now on.
-    fn pipeline(&mut self, words: &[u8]) -> bool {
-        let Ok(of) = created::pipeline(words) else { return false };
+    /// The pipeline, if it is in no list. Then it is in this one from now on.
+    fn pipeline(&mut self, words: &[u8]) -> Option<Pipeline> {
+        let of = created::pipeline(words).ok()?;
         if !self.known.insert(name_of(&of, false)) {
-            return false;
+            return None;
         }
         let mut record = (words.len() as u32).to_le_bytes().to_vec();
         record.extend(words);
         // (Not written: the next run meets it anew.)
         let _ = self.pipelines.write_all(&record);
-        true
+        Some(of)
     }
 
     fn program(&mut self, hash: u64, code: &[u8]) {
@@ -198,21 +216,26 @@ mod tests {
         let own = folder.join(PIPELINES);
         let lists = [came, own.clone(), folder.join("there is none")];
         let hashes = || created::pipelines(&own).unwrap().iter().map(|p| p.compute.unwrap()).collect::<Vec<_>>();
+        let made = std::cell::RefCell::new(Vec::new());
         let there = Arc::new(pack("met", &[(7, 3, 0, Vec::new(), Vec::new())]));
         let run = |of: &[u64], code: &[(u8, u64, &[u8])]| {
             let met = Met::new(there.clone());
             let mut book = Book::open(&folder, &lists).unwrap();
+            made.borrow_mut().clear();
+            let make = |of: &Pipeline| made.borrow_mut().push(of.compute.unwrap());
             for &hash in of {
                 met.pipeline(&compute(hash));
-                met.look(&mut book);
+                met.look(&mut book, &make);
             }
             code.iter().for_each(|(stage, hash, code)| met.program(*stage, *hash, code));
-            met.look(&mut book);
+            met.look(&mut book, &make);
             met.line()
         };
         let line = run(&[1, 2, 3, 2], &[]);
         assert!(line.starts_with("4 pipelines created, 2 of them in no list so far, 0 programs"), "{line}");
         assert_eq!(hashes(), [2, 3]);
+        // Those are made at once, each of them once.
+        assert_eq!(*made.borrow(), [2, 3]);
         // The next run ended in the middle of a record.
         let have = std::fs::read(&own).unwrap();
         std::fs::write(&own, &have[..have.len() - 1]).unwrap();
@@ -221,11 +244,15 @@ mod tests {
         let line = run(&[2, 3, 4], &[(5, 7, b"has it"), (5, a, b"one"), (5, a, b"one"), (0, b, b"another")]);
         assert!(line.starts_with("3 pipelines created, 2 of them in no list so far, 2 programs"), "{line}");
         assert_eq!(hashes(), [2, 3, 4]);
+        assert_eq!(*made.borrow(), [3, 4]);
         run(&[], &[(5, a, b"one")]);
         assert_eq!(programs(&folder.join(PROGRAMS)), [b"one".to_vec(), b"another".to_vec()]);
         // Something else under its name.
         std::fs::write(&own, b"something else").unwrap();
         run(&[5], &[]);
         assert_eq!(hashes(), [5]);
+        // After an update of the game there are too many for that.
+        run(&(100..100 + 2 * AT_ONCE).collect::<Vec<_>>(), &[]);
+        assert_eq!((made.borrow().len() as u64, hashes().len() as u64), (AT_ONCE, 1 + 2 * AT_ONCE));
     }
 }

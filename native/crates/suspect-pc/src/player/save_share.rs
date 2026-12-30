@@ -12,7 +12,9 @@
 //!
 //! A zip zipped again by hand (Windows' "Compress to ZIP file", with the
 //! export's folder around it) imports too, and so does a save folder put in
-//! `Saves` as it is (as the first test build exported them).
+//! `Saves` as it is (as the first test build exported them). However many folders
+//! stand around the save (`Manual Save/victory/data/<title id>/saves/...`, as another
+//! port's players hand it on) makes no difference, in a zip or in a folder.
 
 use super::zip;
 use std::io;
@@ -48,9 +50,12 @@ fn is_container(name: &str) -> bool {
     })
 }
 
+/// So many folders may stand around a save.
+const DEEP: usize = 12;
+
 /// Where a zip that starts inside `saves` puts the entry `parts`, if it does.
 fn inside_saves(parts: &[&str]) -> Option<PathBuf> {
-    let found = |is: &dyn Fn(&str) -> bool| parts.iter().take(3).position(|p| is(p));
+    let found = |is: &dyn Fn(&str) -> bool| parts.iter().take(DEEP).position(|p| is(p));
     let mut to = PathBuf::from(NEEDED);
     let at = if let Some(at) = found(&|p| p.eq_ignore_ascii_case(USER)) {
         at
@@ -211,10 +216,27 @@ fn gather(dir: &Path, prefix: &str, out: &mut Vec<zip::Entry>) -> io::Result<()>
     Ok(())
 }
 
+/// How many folders stand around the save's `saves` in these names: of several `saves` the one with a player's save in it, and the outermost.
+/// `None`: none of them has that folder (the names may still start inside it).
+fn around<'a>(names: impl Iterator<Item = &'a str>) -> Option<Vec<String>> {
+    let mut best: Option<(bool, usize, Vec<String>)> = None;
+    for name in names {
+        let parts: Vec<&str> = name.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
+        for (at, _) in parts.iter().enumerate().take(DEEP).filter(|(_, p)| p.eq_ignore_ascii_case(NEEDED)) {
+            // (A name that ends with it says nothing of what is inside.)
+            let empty = !parts[at + 1..].iter().any(|p| is_container(p) && !is_settings(p));
+            if best.as_ref().is_none_or(|(e, n, _)| (empty, at) < (*e, *n)) {
+                best = Some((empty, at, parts[..at].iter().map(|p| (*p).to_owned()).collect()));
+            }
+        }
+    }
+    best.map(|b| b.2)
+}
+
 /// Where an entry of a zip goes in `<data>\<title id>`: `saves/...` or
-/// `storage/...`, with at most one folder around them. `None`: not part of
+/// `storage/...`, with the folders `outer` ([`around`]) before them. `None`: not part of
 /// a save (a readme, say). A name that could reach out of the folder is refused.
-fn place(name: &str) -> io::Result<Option<PathBuf>> {
+fn place(name: &str, outer: Option<&[String]>) -> io::Result<Option<PathBuf>> {
     let parts: Vec<&str> = name.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
     for p in &parts {
         if *p == ".." || p.chars().any(|c| c.is_control() || r#"<>:"|?*"#.contains(c)) || p.ends_with([' ', '.']) {
@@ -227,11 +249,71 @@ fn place(name: &str) -> io::Result<Option<PathBuf>> {
     }
     // The part as [`PARTS`] names it: a zip's `Saves` was found here, but [`unzip`] looks
     // for the import's `saves` by its exact name and refused it ("no save in that zip").
-    let part = parts.iter().take(2).enumerate().find_map(|(at, p)| PARTS.iter().find(|k| p.eq_ignore_ascii_case(k)).map(|k| (at, *k)));
-    match part {
-        Some((at, part)) => Ok(Some(std::iter::once(part).chain(parts[at + 1..].iter().copied()).collect::<PathBuf>())),
-        None => Ok(inside_saves(&parts)),
+    let Some(outer) = outer else { return Ok(inside_saves(&parts)) };
+    let inner = (parts.len() > outer.len() && parts.iter().zip(outer).all(|(p, o)| p.eq_ignore_ascii_case(o))).then(|| &parts[outer.len()..]);
+    let part = inner.and_then(|inner| PARTS.iter().find(|k| inner[0].eq_ignore_ascii_case(k)).map(|k| (*k, &inner[1..])));
+    Ok(part.map(|(part, rest)| std::iter::once(part).chain(rest.iter().copied()).collect::<PathBuf>()))
+}
+
+/// The folder in `dir` (or `dir` itself) with a save's `saves` in it, however deep: the outermost one with a player's save, else the outermost.
+fn save_folder(dir: &Path) -> Option<PathBuf> {
+    let (mut next, mut second) = (vec![dir.to_path_buf()], None);
+    for _ in 0..DEEP {
+        let mut below = Vec::new();
+        for at in next {
+            let saves = at.join(NEEDED);
+            if saves.is_dir() {
+                if folders(&saves).is_ok_and(|users| users.iter().any(|u| has_save(u) || folders(u).is_ok_and(|t| t.iter().any(|t| has_save(t))))) {
+                    return Some(at);
+                }
+                second.get_or_insert(at);
+                continue;
+            }
+            // (No more than a save has around it: not a whole disk.)
+            if below.len() < 1000 {
+                below.extend(folders(&at).unwrap_or_default());
+            }
+        }
+        next = below;
     }
+    second
+}
+
+/// The save in a folder that starts inside `saves`, copied to `to` as `saves/...` ([`inside_saves`]); whether there was one.
+fn copy_inside(dir: &Path, to: &Path) -> io::Result<bool> {
+    let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+    let (mut next, mut any) = (vec![(dir.to_path_buf(), vec![name])], false);
+    for _ in 0..DEEP {
+        let mut below = Vec::new();
+        for (at, parts) in next {
+            let names: Vec<&str> = parts.iter().map(String::as_str).collect();
+            if let Some(place) = inside_saves(&names) {
+                if !names.iter().any(|n| is_settings(n)) {
+                    copy_dir(&at, &to.join(place), false)?;
+                    any = true;
+                }
+                continue;
+            }
+            for folder in folders(&at)?.into_iter().take(1000) {
+                let Some(name) = folder.file_name().and_then(|n| n.to_str()).map(str::to_owned) else { continue };
+                below.push((folder.clone(), parts.iter().cloned().chain([name]).collect()));
+            }
+        }
+        next = below;
+    }
+    Ok(any)
+}
+
+/// Whether [`copy_inside`] would find one.
+fn starts_inside(dir: &Path) -> bool {
+    let mut next = vec![dir.to_path_buf()];
+    for _ in 0..DEEP {
+        if next.iter().filter_map(|f| f.file_name()?.to_str()).any(|n| is_container(n) && !is_settings(n)) {
+            return true;
+        }
+        next = next.iter().flat_map(|f| folders(f).unwrap_or_default()).take(1000).collect();
+    }
+    false
 }
 
 /// Writes the save in `data` into a new zip `<name>.zip` in `share`. The zip.
@@ -260,7 +342,7 @@ pub fn export(data: &Path, share: &Path, name: &str) -> io::Result<PathBuf> {
 }
 
 /// What `share` holds to import, newest first: its zip files, and save
-/// folders (with a `saves` folder) put there as they are.
+/// folders put there as they are, however deep the save is in them.
 pub fn exports(share: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(share) else { return Vec::new() };
     let mut found: Vec<(std::time::SystemTime, String)> = entries
@@ -268,7 +350,7 @@ pub fn exports(share: &Path) -> Vec<String> {
         .filter(|e| {
             let path = e.path();
             if path.is_dir() {
-                path.join(NEEDED).is_dir()
+                save_folder(&path).is_some() || starts_inside(&path)
             } else {
                 path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip"))
             }
@@ -304,8 +386,10 @@ fn copy_dir(from: &Path, to: &Path, settings: bool) -> io::Result<()> {
 /// Unpacks the save in the zip `bytes` into `to`. Nothing is written unless the whole zip reads.
 fn unzip(bytes: &[u8], to: &Path) -> io::Result<()> {
     let mut placed = Vec::new();
-    for (name, data) in zip::read(bytes)? {
-        if let Some(at) = place(&name)? {
+    let entries = zip::read(bytes)?;
+    let outer = around(entries.iter().map(|(name, _)| name.as_str()));
+    for (name, data) in entries {
+        if let Some(at) = place(&name, outer.as_deref())? {
             let folder = name.ends_with('/');
             if !folder && at.components().count() == 1 {
                 return Err(bad(format!("{name}: expected a save directory")));
@@ -335,9 +419,7 @@ fn unzip(bytes: &[u8], to: &Path) -> io::Result<()> {
 pub fn stage(data: &Path, share: &Path, name: &str) -> io::Result<()> {
     let from = share.join(name);
     let is_zip = from.is_file();
-    if !is_zip && !from.join(NEEDED).is_dir() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} has no save", from.display())));
-    }
+    let inner = if is_zip { None } else { save_folder(&from) };
 
     // Prepare the replacement alongside the pending import so promotion can use a rename.
     std::fs::create_dir_all(data)?;
@@ -345,13 +427,15 @@ pub fn stage(data: &Path, share: &Path, name: &str) -> io::Result<()> {
     let replacement = scratch.path().join("replacement");
     if is_zip {
         unzip(&std::fs::read(&from)?, &replacement)?;
-    } else {
+    } else if let Some(inner) = inner {
         for part in PARTS {
-            let source = from.join(part);
+            let source = inner.join(part);
             if part == NEEDED || source.is_dir() {
                 copy_dir(&source, &replacement.join(part), false)?;
             }
         }
+    } else if !from.is_dir() || !copy_inside(&from, &replacement)? {
+        return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} has no save", from.display())));
     }
     bring_home(&replacement.join(NEEDED))?;
 
@@ -706,7 +790,7 @@ mod tests {
         assert_eq!(read(&data.join("storage/settings/a")), "storage");
         let names: Vec<String> = std::fs::read_dir(&data).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert!(names.contains(&"saves".to_owned()) && names.contains(&"storage".to_owned()), "{names:?}");
-        assert_eq!(place("Saves/a").unwrap(), Some(PathBuf::from("saves/a")));
+        assert_eq!(place("Saves/a", Some(&[])).unwrap(), Some(PathBuf::from("saves/a")));
         for f in [data, share] {
             let _ = std::fs::remove_dir_all(f);
         }
@@ -740,6 +824,60 @@ mod tests {
         for f in [data, share] {
             let _ = std::fs::remove_dir_all(f);
         }
+    }
+
+    /// As the players of another port hand a save on, with its data folder and one of their own around it: from the zip, and from the folder it
+    /// unpacks to, whole or from any folder in it on.
+    #[test]
+    fn a_save_with_many_folders_around_it_imports() {
+        let (data, share) = (folder("deep"), folder("share-deep"));
+        let outer = "Manual Save/victory/data/7952987A";
+        let files = [
+            (format!("{outer}/{SLOT}"), "progress"),
+            (format!("{outer}/saves/{USER}/{SCID}/{SETTINGS}~0b4e25fca06268d0/v1/0"), "their settings"),
+            (format!("{outer}/storage/settings/settings.xml"), "storage"),
+            ("Manual Save/Readme.txt".to_owned(), "put saves/ where it goes"),
+            // (An empty one further out is not it.)
+            ("Manual Save/saves/note.txt".to_owned(), "nothing"),
+        ];
+        let entries: Vec<_> = files.iter().map(|(n, t)| (n.clone(), t.as_bytes().to_vec())).collect();
+        std::fs::write(share.join("deep.zip"), zip::write(&entries, (0, 0)).unwrap()).unwrap();
+        files[..4].iter().for_each(|(n, t)| put(&share.join("unpacked").join(n), t));
+        let inside = |from: &str, to: &str| copy_dir(&share.join("unpacked").join(outer).join(from), &share.join(to), true).unwrap();
+        inside("", "7952987A");
+        inside(&format!("saves/{USER}"), USER);
+        inside(&format!("saves/{USER}/{SCID}"), "mine");
+        std::fs::create_dir_all(share.join("holiday/photos")).unwrap();
+        let mut found = exports(&share);
+        found.sort();
+        assert_eq!(found, [USER, "7952987A", "deep.zip", "mine", "unpacked"]);
+        for name in found {
+            let _ = std::fs::remove_dir_all(&data);
+            put(&data.join(SLOT), "mine");
+            stage(&data, &share, &name).unwrap();
+            apply(&data, &share, &name).unwrap();
+            assert_eq!(read(&data.join(SLOT)), "progress", "{name}");
+            assert!(!data.join(format!("saves/{USER}/{SCID}/{SETTINGS}~0b4e25fca06268d0")).exists(), "{name}");
+            assert_eq!(data.join("storage/settings/settings.xml").is_file(), !matches!(name.as_str(), USER | "mine"), "{name}");
+        }
+        for f in [data, share] {
+            let _ = std::fs::remove_dir_all(f);
+        }
+    }
+
+    /// The save of a real zip, named by `SUSPECT_NATIVE_TEST_SAVE` (only read).
+    #[test]
+    #[ignore = "wants a zip with a save"]
+    fn a_real_zip_imports() {
+        let zip = PathBuf::from(std::env::var_os("SUSPECT_NATIVE_TEST_SAVE").expect("SUSPECT_NATIVE_TEST_SAVE"));
+        let to = std::env::var_os("SUSPECT_NATIVE_TEST_SAVE_TO").map_or_else(|| folder("real"), PathBuf::from);
+        let share = folder("share-real");
+        std::fs::copy(&zip, share.join("real.zip")).unwrap();
+        stage(&to, &share, "real.zip").unwrap();
+        let home = to.join(PENDING).join(NEEDED).join(USER).join(SCID);
+        assert!(has_save(&home));
+        println!("staged: {:?}", folders(&home).unwrap().iter().filter_map(|f| f.file_name()).collect::<Vec<_>>());
+        let _ = std::fs::remove_dir_all(share);
     }
 
     /// Another program's number for the player, or none for the title: the save is found all the same.

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::core::Interface;
 
+use super::clean;
 use super::fsr;
 use super::passes::{Is, plain, turn};
 use super::recorder::Recorder;
@@ -606,18 +607,26 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
         inverted: asked.flags & DEPTH_INVERTED != 0,
         vectors_jittered: asked.flags & VECTORS_JITTERED != 0,
     };
+    let as_it_is = |t: &super::textures::Tex| plain(windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT(t.view_format(0, false, 0).unwrap_or(t.format) as i32));
+    // (Ray Reconstruction has a picture of its own then, `rr::light`.)
+    let by_rays = found.is_some() && hdr && rr::raw();
     let record = |list: &ID3D12GraphicsCommandList7| {
+        // What it gets of the engine's, without points that are no numbers.
+        let given = [Some(&color).filter(|_| !by_rays), Some(&vectors)].map(|t| t.map(|t| (&t.resource, as_it_is(t))));
+        let [clean_picture, clean_vectors] = clean::record(&renderer.device, list, given, render);
+        let (color_given, vectors_given) = (clean_picture.as_ref().unwrap_or(&color.resource), clean_vectors.as_ref().unwrap_or(&vectors.resource));
         turn(list, &out.resource, Is::Home, Is::Written);
         if let Some(context) = &mut asked.fsr {
-            let textures = [Some(&color), Some(&depth), Some(&vectors), exposure.as_ref(), masks[0].as_ref(), masks[1].as_ref()];
+            let others = [exposure.as_ref(), masks[0].as_ref(), masks[1].as_ref()].map(|t| t.map(|t| &t.resource));
+            let textures = [Some(color_given), Some(&depth.resource), Some(vectors_given), others[0], others[1], others[2]];
             let mut read: Vec<_> = textures.into_iter().flatten().collect();
-            read.sort_by_key(|t| t.id);
-            read.dedup_by_key(|t| t.id);
-            read.iter().for_each(|t| turn(list, &t.resource, Is::Home, Is::Read));
-            let [a, b, c, d, e, f] = textures.map(|t| t.map(|t| &t.resource));
+            read.sort_by_key(|t| t.as_raw());
+            read.dedup_by_key(|t| t.as_raw());
+            read.iter().for_each(|t| turn(list, t, Is::Home, Is::Read));
+            let [a, b, c, d, e, f] = textures;
             // SAFETY: the engine's description; an open list of ours, which keeps the textures.
             done = unsafe { context.record(list, desc, [a, b, c, d, e, f, Some(&out.resource)], sharpen::strength()) };
-            read.iter().for_each(|t| turn(list, &t.resource, Is::Read, Is::Home));
+            read.iter().for_each(|t| turn(list, t, Is::Read, Is::Home));
             turn(list, &out.resource, Is::Written, Is::Home);
             if done.is_ok() {
                 inputs = super::generate::copied(list, &depth, &vectors, said);
@@ -631,8 +640,8 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
             if let Some(between) = &between {
                 turn(list, between, Is::Home, Is::Written);
             }
-            let read = [&color, &vectors, &depth];
-            read.iter().for_each(|t| turn(list, &t.resource, Is::Home, Is::Read));
+            let read = [color_given, vectors_given, &depth.resource];
+            read.iter().for_each(|t| turn(list, t, Is::Home, Is::Read));
             let or_one = |v: f32| if v.is_finite() && v > 0.0 { v } else { 1.0 };
             let scale = |v: f32| if v == 0.0 { 1.0 } else { v };
             let given = xess::Given {
@@ -643,9 +652,9 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                 pre_exposure: or_one(number(0x194)),
                 reset,
             };
-            let textures = [&color.resource, &vectors.resource, &depth.resource, between.as_ref().unwrap_or(&out.resource)];
+            let textures = [color_given, vectors_given, &depth.resource, between.as_ref().unwrap_or(&out.resource)];
             done = xess::record(list, &mut asked.xess, asked.flags, textures, &given);
-            read.iter().for_each(|t| turn(list, &t.resource, Is::Read, Is::Home));
+            read.iter().for_each(|t| turn(list, t, Is::Read, Is::Home));
             match &between {
                 Some(between) if done.is_ok() => sharpen::record(&renderer.device, list, between, &out, output, hdr),
                 Some(between) => turn(list, between, Is::Written, Is::Home),
@@ -684,7 +693,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
             map.resource(c"Color", picture.as_raw());
             map.resource(c"Output", between.as_ref().unwrap_or(&out.resource).as_raw());
             map.resource(c"Depth", depth.resource.as_raw());
-            map.resource(c"MotionVectors", vectors.resource.as_raw());
+            map.resource(c"MotionVectors", vectors_given.as_raw());
             map.resource(c"ExposureTexture", exposure.as_ref().map_or(std::ptr::null_mut(), |t| t.resource.as_raw()));
             let or_one = |v: f32| if v == 0.0 { 1.0 } else { v };
             for (name, value) in [
@@ -733,7 +742,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                     map.pointer(c"ViewToClipMatrix", projection.as_ptr().cast());
                     let clean = if hdr && rr::raw() { rr::light(&renderer.device, list, &color, masks[0].as_deref(), render) } else { None };
                     map.resource(c"DLSS.Input.Bias.Current.Color.Mask", clean.as_ref().map_or(std::ptr::null_mut(), |c| c[1].as_raw()));
-                    make(f, asked.last != Some(true), clean.as_ref().map_or(&color.resource, |c| &c[0]))
+                    make(f, asked.last != Some(true), clean.as_ref().map_or(color_given, |c| &c[0]))
                 })();
                 match made {
                     Ok(()) => {
@@ -757,7 +766,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
             // (No DLSS is made for one picture or two: its memory is more than a full card has.)
             if rr::on() && asked.feature.is_none() && stretch::wanted(missed) {
                 let format = |f: u32| plain(windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT(f as i32));
-                let from = (&color.resource, format(color.view_format(0, false, 0).unwrap_or(color.format)));
+                let from = (color_given, format(color.view_format(0, false, 0).unwrap_or(color.format)));
                 let into = (between.as_ref().unwrap_or(&out.resource), format(out.format));
                 match stretch::record(&renderer.device, list, from, render, into, output, jitter) {
                     Ok(()) => {
@@ -776,7 +785,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                     }
                 }
             }
-            let done = make(asked.feature.as_ref().ok_or("it is not made")?, asked.last != Some(false), &color.resource);
+            let done = make(asked.feature.as_ref().ok_or("it is not made")?, asked.last != Some(false), color_given);
             asked.last = done.is_ok().then_some(false);
             done
         })();

@@ -60,6 +60,9 @@ pub(crate) fn take() {
     begin();
 }
 
+/// How long F11's steps may take to be written, on a slow disk too.
+const STEPS_WAIT: Duration = Duration::from_secs(180);
+
 /// F11 wants more: beside the picture, each step it was made of and what was drawn in it (`render/sheet.rs`), for whoever looks into a
 /// fault of the picture on a card we do not have. Some 80 MB, and only when asked for.
 pub(crate) fn take_apart() {
@@ -71,11 +74,21 @@ pub(crate) fn take_apart() {
         if let Err(why) = crate::render::arrays_told(&steps) {
             tracing::warn!("screenshot: the arrays of textures: {why}");
         }
+        // (The picture is there long before its steps, and says so: who quits then has half of them. This one is written last.)
+        let mut last = steps.into_os_string();
+        last.push("-targets.txt");
+        let last = PathBuf::from(last);
+        let began = std::time::Instant::now();
+        while !last.exists() && began.elapsed() < STEPS_WAIT {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let said = if last.exists() { "Pronto: todos os arquivos foram gravados" } else { "Nem todos os arquivos foram gravados" };
+        panels::notice("Diagnostico", said.to_owned());
     };
     if let Err(why) = std::thread::Builder::new().name("pc-arrays".into()).spawn(told) {
         tracing::warn!("screenshot: the arrays of textures: {why}");
     }
-    panels::notice("Diagnostico", path.parent().unwrap_or(Path::new("")).display().to_string());
+    panels::notice("Diagnostico", format!("Gravando em {}", path.parent().unwrap_or(Path::new("")).display()));
 }
 
 /// The same; the path it will have, or none if there is one under way or it cannot be.

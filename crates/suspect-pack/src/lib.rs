@@ -384,9 +384,13 @@ const WHOLE_WAVES: [u64; 20] = [
     0xdf3c_f10a_274e_26ca,
 ];
 
+/// The compute programs with a loop that is left by its own end at the limit now, not out of the middle of the program (`emit/leave.rs`), as
+/// Darner found them for four kinds of card (NOTICE.md).
+static LOOPS: [u64; 1310] = include!("loops.rs");
+
 /// Whether the converter makes program `hash` otherwise than for the pack of the version before, beside the [`changed`] ones.
 fn anew(hash: u64) -> bool {
-    COUNTS.contains(&hash) || AGREED.contains(&hash) || ROUNDS.contains(&hash) || hash == GRID || STOPS.binary_search(&hash).is_ok()
+    LOOPS.binary_search(&hash).is_ok() || COUNTS.contains(&hash) || AGREED.contains(&hash) || ROUNDS.contains(&hash) || hash == GRID || STOPS.binary_search(&hash).is_ok()
         || emit::fences_its_group(hash) || emit::halves_meet(hash) || WAITS.contains(&hash) || WHOLE_WAVES.contains(&hash)
 }
 
@@ -1232,7 +1236,8 @@ mod tests {
     #[test]
     fn the_programs_that_stop_at_the_loops_limit_stand_in_order() {
         assert!(STOPS.is_sorted_by(|a, b| a < b));
-        assert!(anew(STOPS[0]) && anew(STOPS[STOPS.len() - 1]) && !anew(TURNS));
+        assert!(anew(STOPS[0]) && anew(STOPS[STOPS.len() - 1]) && anew(TURNS));
+        assert!(LOOPS.is_sorted_by(|a, b| a < b) && anew(LOOPS[0]) && anew(LOOPS[LOOPS.len() - 1]));
     }
 
     #[test]
@@ -1266,10 +1271,10 @@ mod tests {
             let before = Before::open(&old).unwrap();
             [1, 2, 3, 4, 5, 6, 7, 0x002e_93a6_cc2a_a355, TURNS, IDLE_READS[0]].map(|hash| before.has(hash, behind && matches!(hash, 2..=4 | 7)).map_or(0, |made| made.len()))
         };
-        // (The last two are as every pack of ours has had them.)
-        assert_eq!(taken(true), [1, 0, 2, 0, 1, 0, 0, 0, 1, 1]);
+        // (The last is as every pack of ours has had it; the one before it has a loop.)
+        assert_eq!(taken(true), [1, 0, 2, 0, 1, 0, 0, 0, 0, 1]);
         // Of another card's, or behind no mesh program: as they were.
-        assert_eq!(taken(false), [1, 2, 2, 0, 1, 0, 1, 0, 1, 1]);
+        assert_eq!(taken(false), [1, 2, 2, 0, 1, 0, 1, 0, 0, 1]);
         // Into the new pack, as they stood there; what is not there is made (here: of no container).
         let (next, out) = (at.0.join("next"), at.0.join("new.pack"));
         std::fs::create_dir_all(&next).unwrap();

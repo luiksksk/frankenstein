@@ -7,18 +7,22 @@ use std::sync::atomic::AtomicUsize;
 
 use suspect_game::hooks::{Function, Hooks};
 
+mod asset_stop;
 pub mod budget;
 pub mod crowds;
 pub mod cutscene_bars;
 pub mod finer;
 pub mod effects;
 pub mod first_person;
+mod event_room;
 mod image;
 mod instance_list;
 mod job_share;
+pub(crate) mod job_room;
 pub(crate) mod jobs;
 #[cfg(test)]
 mod mapped;
+pub(crate) mod object_room;
 pub(crate) mod order;
 mod phase_room;
 pub(crate) mod phases;
@@ -30,12 +34,15 @@ mod ray_scene;
 mod record_guard;
 mod record_room;
 mod reflection_tiles;
+mod requests;
 pub mod shapes;
+mod shared_shader;
 mod small;
 mod sooner;
 mod tables;
 mod textures;
 pub mod threads;
+mod uploads;
 pub mod view_angle;
 pub(crate) mod waits;
 mod wakes;
@@ -75,6 +82,22 @@ unsafe fn before(base: usize, f: &Function, ours: usize, original: &AtomicUsize,
 unsafe fn change(base: usize, rva: usize, old: &[u8], new: &[u8], what: &str) -> Result<(), String> {
     // SAFETY: by contract; the bytes are compared.
     unsafe { suspect_loader::patch(base + rva, old, new) }.map_err(|e| format!("the engine: {what} at +{rva:#x}: {e}"))
+}
+
+/// The same for what only keeps the engine from an error of its own, and on which nothing else of ours rests. Where a mod has changed the place already
+/// (some mend the same errors), its change stays, and the game starts.
+///
+/// # Safety
+/// As [`change`].
+unsafe fn mend(base: usize, rva: usize, old: &[u8], new: &[u8], what: &str) -> Result<(), String> {
+    // SAFETY: by contract; the bytes are compared.
+    match unsafe { suspect_loader::patch(base + rva, old, new) } {
+        Err(suspect_loader::DetourError::OtherCode(_)) => {
+            tracing::warn!("the engine: {what}: something, a mod perhaps, has changed the place at +{rva:#x} before us; that stays, ours is left out");
+            Ok(())
+        }
+        done => done.map_err(|e| format!("the engine: {what} at +{rva:#x}: {e}")),
+    }
 }
 
 /// The calling thread's block of the program's thread-local data (nought: it has none).
@@ -117,6 +140,14 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         rain_range::install(base, hooks)?;
         reflection_tiles::install(base, hooks)?;
         weathers::install(base)?;
+        // (Ends of the game players met; each place is compared first.)
+        requests::install(base)?;
+        uploads::install(base)?;
+        object_room::install(base)?;
+        job_room::install(base)?;
+        event_room::install(base)?;
+        shared_shader::install(base)?;
+        asset_stop::install(base)?;
     }
     cutscene_bars::install(base);
     // SAFETY: by contract.

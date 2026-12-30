@@ -906,6 +906,7 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `SUSPECT_NATIVE_RAY_SCENE_REST=0` | with ray tracing off the engine still prepares its scene for the rays in every frame |
 | `SUSPECT_NATIVE_RRB=1` | textures of the files that the card has no room for lie in the PC's memory (by itself with up to 5 GiB for the game; `0`: never) |
 | `SUSPECT_NATIVE_PC_KEEP_COMPUTE=0` | pipelines that compute go like any other once more are made than may stay |
+| `SUSPECT_NATIVE_RENDER_CLEAN=0` | the upscaler gets the picture and the motion as they are, also points that are no number (they are put right for it by itself) |
 | `SUSPECT_NATIVE_RENDER_ROWS_END=0` | a view of up to 64 bytes that a dispatch reads is named by a short address, which has no end |
 | `SUSPECT_NATIVE_PC_RENDER_SCENE_WAIT=<ms>` | what the draws of one frame's picture wait together for pipelines that are being made (8; `all`: until each is there, as what the game draws once) |
 | `SUSPECT_NATIVE_PC_HARD_DISK=1`, `0` | the game is on a hard disk, or is not, whatever Windows says: there reads go in the order they lie in, and what lies close together goes as one |

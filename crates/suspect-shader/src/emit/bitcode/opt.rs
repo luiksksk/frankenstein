@@ -2830,6 +2830,51 @@ impl Module {
         (read, at_corners)
     }
 
+    /// What the console's registers hold of the barycentrics (the elements `of`) at the start is often read for no other reason than that it is
+    /// still there: half of a register is written over the other half of it, or a join takes a register on a way that ends without it. Such a read
+    /// is nought. Weights go into a sum or a product as they were read; if any of these does, all of them stay. How many reads went.
+    pub(crate) fn forget_leftover_barycentrics(&mut self, of: &[u32]) -> usize {
+        let named: Vec<bool> = self.funcs.iter().map(|f| f.name.starts_with("dx.op.loadInput")).collect();
+        let is_read = |m: &Self, i: u32| match &m.insts[i as usize].op {
+            Op::Call(f, args) if named[*f as usize] => args.get(1).and_then(|&id| m.int_k(id)).is_some_and(|(_, id)| of.contains(&(id as u32))),
+            _ => false,
+        };
+        let all = || self.blocks.iter().flat_map(|b| b.phis.iter().chain(&b.body)).copied();
+        let reads: Vec<u32> = all().filter(|&i| is_read(self, i)).collect();
+        let mut same = reads.clone();
+        for i in all() {
+            if matches!(self.insts[i as usize].op, Op::Cast(Cast::Bitcast, V::Inst(v)) if reads.contains(&v)) {
+                same.push(i);
+            }
+        }
+        for i in all().filter(|i| !same.contains(i)) {
+            let op = &self.insts[i as usize].op;
+            let mut takes = false;
+            for_each_operand(op, |v| takes |= matches!(v, V::Inst(v) if same.contains(&v)));
+            let high_half = |v: V| self.int_k(v) == Some((32, 0xFFFF_0000));
+            let left_over = match *op {
+                Op::Phi(_) => true,
+                Op::Bin(Bin::And, a, b) => high_half(a) || high_half(b),
+                _ => false,
+            };
+            if takes && !left_over {
+                return 0;
+            }
+        }
+        let nought: Vec<V> = reads.iter().map(|_| self.f32(0)).collect();
+        for blk in &mut self.blocks {
+            blk.body.retain(|i| !reads.contains(i));
+        }
+        let (blocks, insts) = (&self.blocks, &mut self.insts);
+        for &i in blocks.iter().flat_map(|b| b.phis.iter().chain(&b.body)) {
+            map_operands(&mut insts[i as usize].op, |v| match v {
+                V::Inst(r) => reads.iter().position(|&x| x == r).map_or(v, |at| nought[at]),
+                _ => v,
+            });
+        }
+        reads.len()
+    }
+
     /// See [`Usage`]: over the blocks reached from the entry.
     pub(crate) fn usage(&self) -> Usage {
         let mut u = Usage::default();

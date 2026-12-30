@@ -1065,6 +1065,11 @@ impl Shader {
     /// Barycentrics nobody reads any more are not asked for: a card without them (Intel's Arc A series) refuses every program that names them.
     /// (NVIDIA's and AMD's take such a program, and keep what their driver made of it: [`super::set_host_sparing_barycentrics`].)
     fn forget_barycentrics(&mut self) {
+        // (The reads at a triangle's corners go with weights.)
+        if !self.m.inputs_read().1 {
+            let of: Vec<u32> = (0..).zip(&self.inputs).filter(|(_, e)| e.kind == 28).map(|(id, _)| id).collect();
+            self.m.forget_leftover_barycentrics(&of);
+        }
         let (read, at_corners) = self.m.inputs_read();
         // (An element is called by its place, so only the last ones can go. The lowering puts its own there.)
         while self.inputs.last().is_some_and(|e| e.kind == 28) && !read.iter().any(|&id| id as usize >= self.inputs.len() - 1) {
@@ -1790,10 +1795,11 @@ mod tests {
         assert_eq!(build_shader(true), build_shader(false));
     }
 
-    /// Barycentrics that are read stay asked for; those nobody reads do not, nor their mark in the container. What stands before them keeps its place.
+    /// Barycentrics that weigh something stay asked for; those nobody reads do not, nor their mark in the container. What stands before them keeps
+    /// its place.
     #[test]
     fn barycentrics_nobody_reads_are_not_asked_for() {
-        let shader = |reads: bool| {
+        let shader = |read: &dyn Fn(&mut Shader, V)| {
             let mut s = Shader::new(true);
             let element = |name: &str, kind: u8, row| SigElement { name: name.into(), index: 0, kind, comp: 9, interp: 2, row, col: 0, cols: 3, usage: 1, half: false };
             s.inputs = vec![element("TEXCOORD", 0, Some(0)), element("SV_Barycentrics", 28, None)];
@@ -1805,17 +1811,29 @@ mod tests {
                 s.op(entry, "loadInput.f32", Attr::ReadNone, f32t, 4, &args)
             };
             load(&mut s, 0);
-            if reads {
-                load(&mut s, 1);
-            }
-            s
+            let weight = load(&mut s, 1);
+            read(&mut s, weight);
+            s.forget_barycentrics();
+            (s.inputs.len(), s.inputs[0].kind, s.flags & flags::BARYCENTRICS != 0)
         };
-        let mut read = shader(true);
-        read.forget_barycentrics();
-        assert!(read.inputs.len() == 2 && read.flags & flags::BARYCENTRICS != 0);
-        let mut unread = shader(false);
-        unread.forget_barycentrics();
-        assert_eq!((unread.inputs.len(), unread.inputs[0].kind, unread.flags & flags::BARYCENTRICS), (1, 0, 0));
+        let half = |s: &mut Shader, v: V| {
+            let (entry, i32t) = (s.entry, s.t.i32);
+            let (bits, high) = (s.m.cast(entry, crate::emit::bitcode::Cast::Bitcast, v, i32t), s.m.i32(0xFFFF_0000));
+            s.m.bin(entry, Bin::And, bits, high);
+        };
+        assert_eq!(shader(&|_, _| {}), (1, 0, false));
+        assert_eq!(shader(&half), (1, 0, false), "half of what was in the register");
+        let weighs = |s: &mut Shader, v: V| {
+            let entry = s.entry;
+            s.m.bin(entry, Bin::Mul, v, v);
+        };
+        assert_eq!(shader(&weighs), (2, 0, true));
+        // (One that weighs keeps the other reads as they are.)
+        let both = |s: &mut Shader, v: V| {
+            half(s, v);
+            weighs(s, v);
+        };
+        assert_eq!(shader(&both), (2, 0, true));
     }
 
     #[test]

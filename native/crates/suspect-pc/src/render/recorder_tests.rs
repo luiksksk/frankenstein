@@ -1078,6 +1078,31 @@ fn draws_of_every_kind_make_the_picture_they_should() {
     d.quiet();
 }
 
+/// Behind one row of the engine's a dispatch has to find noughts, so it reads the row through a view, which ends. Draws, longer lists and constants
+/// keep their short addresses.
+#[test]
+fn a_row_that_a_dispatch_reads_ends() {
+    let Some(mut d) = Desk::new("rows-end", &[], &[]) else { return };
+    let bytes = |d: &mut Desk, address: u64, len: u64| {
+        d.m.of(super::super::records::of_object(false, Name::of(api::buffer(address, len as _)), None, super::super::records::NOWHERE).expect("a record")) as u64
+    };
+    let (row, rows) = (bytes(&mut d, ARENA + 0x400, 64), bytes(&mut d, ARENA + 0x800, 128));
+    let constants = d.m.of(constant_record(ARENA + 0x100, 64)) as u64;
+    for n in [0, 1] {
+        d.rec.tables[n][0] = Table { run: NONE, cells: [row, rows, constants].map(|record| Cell { record, known: false, ..EMPTY }).to_vec(), stamp: 1, ..Default::default() };
+        // SAFETY: the table is ours, its records are of the engine's form, and the recorder records on this thread.
+        let cells = [0, 1, 2].map(|e| unsafe { d.rec.cell(n, 0, e) });
+        assert_eq!(cells.map(|c| c.short != 0), [n == 0, true, true], "{n}");
+        assert_eq!(cells[0].va, d.r.space.va(ARENA + 0x400));
+        if n == 1 {
+            d.rec.tables[n][0].cells[0].known = false;
+            // SAFETY: as above.
+            assert_ne!(unsafe { d.rec.slot_of(n, 0, 0) }, NONE, "a view of its own");
+        }
+    }
+    d.quiet();
+}
+
 /// The engine's objects of textures and buffers.
 impl Desk {
     fn texture(&mut self, format: u8, flags: u32, mips: u8, rows: bool, address: u64) -> (usize, usize, [u32; 14]) {

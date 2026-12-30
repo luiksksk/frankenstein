@@ -15,9 +15,12 @@ use std::time::Duration;
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_HANDLE_EOF, GENERIC_READ, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileAttributesW,
-    GetFileInformationByHandle, INVALID_FILE_ATTRIBUTES, OPEN_EXISTING, ReadFile,
+    GetFileInformationByHandle, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, INVALID_FILE_ATTRIBUTES, OPEN_EXISTING, ReadFile,
 };
-use windows_sys::Win32::System::IO::OVERLAPPED;
+use windows_sys::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
+use windows_sys::Win32::System::Ioctl::{
+    DEVICE_SEEK_PENALTY_DESCRIPTOR, IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_PROPERTY_QUERY, StorageDeviceSeekPenaltyProperty,
+};
 use windows_sys::Win32::System::Threading::SetEvent;
 
 use super::imports::Ours;
@@ -70,6 +73,49 @@ fn real(drives: &[Drive], spelled: &str) -> Vec<u16> {
 
 fn drives() -> &'static [Drive] {
     DRIVES.get().map_or(&[], |drives| drives)
+}
+
+/// Whether `folder` lies on a drive with an arm that has to move, as Windows says (`SUSPECT_NATIVE_PC_HARD_DISK`: `1` it does, `0` it does not). A drive
+/// that does not say is taken for one without.
+pub(super) fn on_hard_disk(folder: &Path) -> bool {
+    let (is, says) = match std::env::var("SUSPECT_NATIVE_PC_HARD_DISK").ok().as_deref().map(str::trim) {
+        Some("1") => (true, "SUSPECT_NATIVE_PC_HARD_DISK"),
+        Some("0") => (false, "SUSPECT_NATIVE_PC_HARD_DISK"),
+        _ => (has_arm(folder).unwrap_or(false), "Windows"),
+    };
+    tracing::info!("files: the game is on {}, says {says}", if is { "a hard disk: what lies together is read together" } else { "a drive without an arm" });
+    is
+}
+
+fn has_arm(folder: &Path) -> Option<bool> {
+    let mut path: Vec<u16> = folder.as_os_str().encode_wide().collect();
+    path.push(0);
+    let (mut mount, mut volume) = ([0u16; 512], [0u16; 64]);
+    // SAFETY: names with their ends, and room of the length that is said for the answers.
+    let named = unsafe {
+        GetVolumePathNameW(path.as_ptr(), mount.as_mut_ptr(), mount.len() as u32) != 0
+            && GetVolumeNameForVolumeMountPointW(mount.as_ptr(), volume.as_mut_ptr(), volume.len() as u32) != 0
+    };
+    let end = volume.iter().position(|&c| c == 0).filter(|&end| named && end > 0)?;
+    // (With the stroke at its end it would be the volume's first folder.)
+    volume[end - 1] = 0;
+    let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
+    // SAFETY: a name with its end. No right is asked for but to put questions, which everybody may.
+    let handle = unsafe { CreateFileW(volume.as_ptr(), 0, share, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut()) };
+    if handle == INVALID_HANDLE_VALUE {
+        return None;
+    }
+    let drive = Handle(handle);
+    let asks = STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceSeekPenaltyProperty, QueryType: PropertyStandardQuery, AdditionalParameters: [0] };
+    // (The one byte that says it, as a number: whatever a driver writes there.)
+    let (mut says, mut n) = ([0u8; size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>()], 0);
+    // SAFETY: a question and room for its answer, both with their sizes, of a handle that is open.
+    let answered = unsafe {
+        let (asks, size) = ((&raw const asks).cast(), size_of_val(&asks) as u32);
+        DeviceIoControl(drive.0, IOCTL_STORAGE_QUERY_PROPERTY, asks, size, says.as_mut_ptr().cast(), says.len() as u32, &mut n, std::ptr::null_mut())
+    };
+    let at = std::mem::offset_of!(DEVICE_SEEK_PENALTY_DESCRIPTOR, IncursSeekPenalty);
+    (answered != 0 && n as usize > at).then(|| says[at] != 0)
 }
 
 /// A file that is open for reading at any place, by any number of threads at once.

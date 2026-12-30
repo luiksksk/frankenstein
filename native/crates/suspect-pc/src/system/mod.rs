@@ -173,7 +173,7 @@ pub unsafe fn install(hash: &str, base: usize, game: Game) -> Result<(), String>
         let store = store::Store::open(folder, *bytes);
         store.inspect_err(|why| tracing::warn!("files: textures are unpacked each time, for {} cannot be used: {why}", folder.display())).ok()
     });
-    reads::install(reading_threads(), store)?;
+    reads::install(reading_threads(), store, files::on_hard_disk(&game.folder))?;
     let _ = SAYS.set(game.says);
     window::tell(game.messages);
     ending::stops(game.stop);

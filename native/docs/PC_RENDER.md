@@ -426,7 +426,8 @@ sides such a change costs the card 2.6 us, with the use named 0.5 us, whatever e
 
 `recorder.rs`: one for each context of the engine. It opens a list at the first command, compares the context with what the list has, and sets
 what differs. A draw waits for a pipeline that is not made yet, up to five seconds (`SUSPECT_NATIVE_PC_RENDER_WAIT=0` leaves it out instead): the engine draws
-many things once and keeps the result, and a draw that is left out is missing for good. Where the driver has been at one pipeline for more than half a
+many things once and keeps the result, and a draw that is left out is missing for good. A draw of a thing in the picture itself (tested against a depth buffer of the picture's shape) comes
+again with the next frame, so all of those together hold up a frame for 8 ms at the most, and the thing is there once its pipeline is. Where the driver has been at one pipeline for more than half a
 minute, no draw waits for that one any more: it may never be done with it, and every frame would wait its five seconds. What cannot be drawn is counted
 by reason, and the first of each reason is logged.
 
@@ -903,7 +904,11 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `SUSPECT_NATIVE_BUILDS_ROOM_MB=<n>` | each context that records has so many MiB for the builds of structures for rays, at first; by itself 32, and 8 on a card with at most 10 GiB |
 | `SUSPECT_NATIVE_RENDER_TABLES_MB=<n>` | the buffer for the draws' tables has so many MiB (32 to 256); by itself 64, and 32 on a card with at most 10 GiB |
 | `SUSPECT_NATIVE_RAY_SCENE_REST=0` | with ray tracing off the engine still prepares its scene for the rays in every frame |
-| `SUSPECT_NATIVE_RRB=1` | textures of the files that the card has no room for lie in the PC's memory |
+| `SUSPECT_NATIVE_RRB=1` | textures of the files that the card has no room for lie in the PC's memory (by itself with up to 5 GiB for the game; `0`: never) |
+| `SUSPECT_NATIVE_PC_KEEP_COMPUTE=0` | pipelines that compute go like any other once more are made than may stay |
+| `SUSPECT_NATIVE_RENDER_ROWS_END=0` | a view of up to 64 bytes that a dispatch reads is named by a short address, which has no end |
+| `SUSPECT_NATIVE_PC_RENDER_SCENE_WAIT=<ms>` | what the draws of one frame's picture wait together for pipelines that are being made (8; `all`: until each is there, as what the game draws once) |
+| `SUSPECT_NATIVE_PC_HARD_DISK=1`, `0` | the game is on a hard disk, or is not, whatever Windows says: there reads go in the order they lie in, and what lies close together goes as one |
 | `SUSPECT_NATIVE_PIPELINE_RELEASE=0` | no pipeline state is taken away while the game runs, however many there are |
 | `SUSPECT_NATIVE_WHAT_LIMITS_FPS=1` | the panel that says what limits the frames (F2) is there from the start |
 | `SUSPECT_NATIVE_PC_RENDER_LEARN=0` | tells the driver every second that what it learnt about the programs is of no use any more, so that it compiles none again beside the game (`driver.rs`) |
@@ -1075,3 +1080,4 @@ first one, and with the figures how many there were and how it stands. Nobody ha
 * HDR and Reflex are there, but only their parts are tested: nobody has yet seen the game run with them.
 * What Darner tells Ray Reconstruction besides: smudges of glass, colours before what is seen through.
 * HDR on a screen that has it: only the shader is tested, and the engine is told that there is none.
+  With a mirror in view its picture gets the same draws in every frame. Each picture has its own guide, which goes once it was not written for five seconds.

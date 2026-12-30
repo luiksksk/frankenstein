@@ -607,7 +607,7 @@ impl Card {
             // SAFETY: a plain creation.
             unsafe { self.device.CreateHeap(&desc, &mut heap) }.map(|()| heap)
         };
-        let ordinary = (full && limit::ordinary_has(size)).then(|| make(limit::ordinary()).ok().flatten()).flatten();
+        let ordinary = (full && limit::ordinary_has(size)).then(|| make(limit::ordinary()).inspect_err(|e| self.failed(&format!("no heap beside the card: {e}"))).ok().flatten()).flatten();
         let beside = ordinary.is_some();
         let heap = match ordinary {
             Some(heap) => Some(heap),
@@ -1055,7 +1055,7 @@ impl Card {
         let room = lock(&self.room).all.len();
         format!(
             "{} textures there with {} MiB in {heaps} heaps and {small} small ones ({} MiB, {} free); {} made in {:.0} ms ({} failed); {} lists copied {} MiB in {} parts and {} \
-             from older textures; {room} buffers for rows, {} waits for room; {} read back; {} moved with {} MiB, {} heaps emptied so, {} not; {} MiB of heaps beside the card",
+             from older textures; {room} buffers for rows, {} waits for room; {} read back; {} moved with {} MiB, {} heaps emptied so, {} not; {} MiB of heaps beside the card (it {}; {})",
             n(&c.alive),
             n(&c.alive_bytes) >> 20,
             all >> 20,
@@ -1074,6 +1074,11 @@ impl Card {
             n(&c.emptied),
             n(&c.stubborn),
             beside >> 20,
+            match self.left.load(Relaxed) {
+                i64::MAX => "says nothing of its room".to_owned(),
+                left => format!("has {} MiB left", left >> 20),
+            },
+            if !limit::beside() { "none are to go there" } else if limit::ordinary_has(HEAP[1]) { "they may go there" } else { "the PC has no memory to spare" },
         )
     }
 }

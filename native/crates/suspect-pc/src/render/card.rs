@@ -198,6 +198,11 @@ pub(super) fn look() {
     IS_SHORT.store(there.is_some_and(|[used, room]| used + if IS_SHORT.load(Relaxed) { NOT_SHORT } else { SHORT } > room), Relaxed);
 }
 
+/// What Windows gave us of the card's memory when it was last asked, or the player's limit (0: nobody knows).
+pub(super) fn room() -> u64 {
+    ROOM.load(Relaxed)
+}
+
 /// Whether the card has little memory: at most 10 GiB for us. No memory is kept in reserve there that something else could have.
 pub(super) fn small() -> bool {
     let room = ROOM.load(Relaxed);

@@ -197,6 +197,10 @@ pub(crate) fn much_memory() -> bool {
 pub(crate) const STAYS: u32 = 60;
 
 impl Made {
+    fn computes(&self) -> bool {
+        self.recipe.as_ref().is_some_and(|r| r.graphics.is_none())
+    }
+
     /// The pipeline state, once it is made. It stays for [`STAYS`] turns after a draw wanted it ([`Pipelines::want`]).
     pub fn state(&self) -> Option<&ID3D12PipelineState> {
         Some(&self.there()?.state)
@@ -384,6 +388,8 @@ pub struct Pipelines {
     threads: Vec<JoinHandle<()>>,
     /// So many states stay ([`KEPT`]).
     most: usize,
+    /// Those that compute stay beside them ([`Self::compute_stays`]).
+    compute_stays: bool,
 }
 
 struct Shared {
@@ -477,7 +483,7 @@ impl Pipelines {
             std::thread::Builder::new().name(format!("pipelines {n}")).spawn(move || shared.make_all()).map_err(|e| format!("a thread for pipelines: {e}"))
         };
         let threads = (0..threads).map(start).collect::<Result<_, _>>()?;
-        Ok(Self { shared, threads, most: KEPT })
+        Ok(Self { shared, threads, most: KEPT, compute_stays: false })
     }
 
     /// From now on what counts as kept ([`Self::keep`]) has its other half with Windows, too; what `finished` does not know is made for that.
@@ -511,6 +517,14 @@ impl Pipelines {
     /// Keeps so many states instead of [`KEPT`].
     pub(crate) fn at_most(mut self, most: usize) -> Self {
         self.most = most;
+        self
+    }
+
+    /// Pipelines that compute never go, and are none of [`Self::at_most`]. A draw of a thing in the picture is left out for some frames when its pipeline
+    /// has to be made again ([`super::programs::Programs::ready_for`]), but a frame waits for a dispatch's however long it takes, there are fewer than a
+    /// thousand, and the driver gives next to none of their memory back. (`SUSPECT_NATIVE_PC_KEEP_COMPUTE=0`: they go like any other.)
+    pub(crate) fn compute_stays(mut self, on: bool) -> Self {
+        self.compute_stays = on;
         self
     }
 
@@ -642,7 +656,8 @@ impl Pipelines {
             going.drain(..count).collect()
         };
         drop(free);
-        let count = lock(&s.there).len();
+        let goes = |m: &Made| !(self.compute_stays && m.computes());
+        let count = if self.compute_stays { lock(&s.there).iter().filter(|m| goes(m)).count() } else { lock(&s.there).len() };
         if count <= self.most || now <= STAYS || ALL_STAY.load(Ordering::Relaxed) {
             return now;
         }
@@ -650,7 +665,7 @@ impl Pipelines {
         let over = (count - self.most + self.most / 16).min(AT_A_TIME);
         let until = now - STAYS;
         let mut there = std::mem::take(&mut *lock(&s.there));
-        let mut idle: Vec<(u32, usize)> = there.iter().enumerate().map(|(i, m)| (m.last.load(Ordering::Relaxed), i)).filter(|(last, _)| *last <= until).collect();
+        let mut idle: Vec<(u32, usize)> = there.iter().enumerate().filter(|(_, m)| goes(m)).map(|(i, m)| (m.last.load(Ordering::Relaxed), i)).filter(|(last, _)| *last <= until).collect();
         idle.sort_unstable();
         let (mut went, states): (Vec<usize>, Vec<_>) = idle.iter().take(over).filter_map(|&(_, i)| Some((i, there[i].take(until)?))).unzip();
         went.sort_unstable();
@@ -1901,6 +1916,25 @@ pub(crate) mod tests {
         pub(super) static AT_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// What this thread does once at each place of [`meanwhile`].
         pub(super) static MEANWHILE: std::cell::RefCell<[Option<Box<dyn FnOnce()>>; 3]> = const { std::cell::RefCell::new([None, None, None]) };
+    }
+
+    #[test]
+    fn what_computes_stays_beside_the_most_there_may_be() {
+        let Some(device) = device() else { return };
+        let depth_word = |stage| Data { words: vec![[1, 1, 0, 3]], ..Data::of(stage) }.written();
+        let (Some(vs), Some(cs)) = (compiled("vs_6_0", TRIANGLE), compiled("cs_6_0", "[numthreads(1,1,1)] void main() {}")) else { return };
+        let compute = || Data::of(super::super::bindings::tests::COMPUTE).written();
+        let pack = Arc::new(pack("compute-stays", &[(V_TRIANGLE, 1, 0, depth_word(VERTEX), vs), (98, 3, 0, compute(), cs.clone()), (99, 3, 0, compute(), cs)]));
+        for (stays, there) in [(true, (1, 2)), (false, (0, 0))] {
+            let pipelines = Pipelines::new(&device, pack.clone(), 1).unwrap().at_most(usize::from(stays)).compute_stays(stays);
+            let draws = [0, 1, 2].map(|sample_mask| pipelines.prepare(&described(V_TRIANGLE, None, Graphics { sample_mask, ..depth_alone() }), false));
+            let computes = [98, 99].map(|hash| pipelines.prepare(&Pipeline { compute: Some(hash), mesh: None, vertex: None, pixel: None, graphics: None }, false));
+            assert!(draws.iter().chain(&computes).all(|m| m.wait(Duration::from_secs(20)).is_some()));
+            // SAFETY: nothing here has a state in a list.
+            (0..3 * STAYS).for_each(|_| _ = unsafe { pipelines.turn(&|_| true) });
+            let left = |of: &[Arc<Made>]| of.iter().filter(|m| m.state().is_some()).count();
+            assert_eq!((left(&draws), left(&computes)), there, "{stays}");
+        }
     }
 
     #[test]

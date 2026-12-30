@@ -130,6 +130,27 @@ pub(super) const SOMETIME: usize = 2;
 struct Lanes {
     waiting: [VecDeque<Underway>; 3],
     paid: [u64; 3],
+    /// Where the arm of a hard disk is, if the game is on one ([`Arm`]).
+    arm: Option<Arm>,
+}
+
+/// The arm of a hard disk goes over the file the reads are of once from its beginning to its end, and takes along what lies on its way. To move it
+/// takes ten milliseconds and more; in that time it would have read a megabyte.
+#[derive(Default)]
+struct Arm {
+    /// The file (by its address) and the byte behind the last read.
+    at: Option<(usize, u64)>,
+    /// How many reads in a row went by where they lie, and not by who has waited longest.
+    passed: u32,
+}
+
+impl Arm {
+    /// After so many the one that has waited longest is next, wherever it lies.
+    const PASSES: u32 = 7;
+    /// So much is read at once at the most.
+    const TOGETHER: u64 = 2 << 20;
+    /// What lies between two reads is read, too, if it is no more than this: that is sooner done than the arm moved.
+    const GAP: u64 = 512 << 10;
 }
 
 impl Lanes {
@@ -185,9 +206,66 @@ impl Lanes {
 
     fn take(&mut self) -> Option<(usize, Underway)> {
         let lane = (0..3).filter(|&lane| !self.waiting[lane].is_empty()).min_by_key(|&lane| self.paid[lane])?;
-        let next = self.waiting[lane].pop_front()?;
+        let nearest = self.nearest(lane);
+        let next = self.waiting[lane].remove(nearest)?;
         self.paid[lane] += next.cost() * Self::PRICE[lane];
         Some((lane, next))
+    }
+
+    /// Which of a line is next: the first, but on a hard disk the one that lies nearest in front of the arm, and if there is none in its file, the
+    /// first of the file that has waited longest.
+    fn nearest(&mut self, lane: usize) -> usize {
+        let Some(arm) = &mut self.arm else { return 0 };
+        let line = &self.waiting[lane];
+        let place = |one: &Underway| match one.read.from {
+            Source::File(file, at) => Some((std::ptr::from_ref(file) as usize, at, at + u64::from(one.read.stored))),
+            Source::Memory(_) => None,
+        };
+        let Some((oldest, ..)) = line.front().and_then(place) else { return 0 };
+        let first_of = |file: usize, from: u64| {
+            let there = line.iter().enumerate().filter_map(|(i, one)| place(one).filter(|&(its, at, _)| its == file && at >= from).map(|(_, at, _)| (at, i)));
+            there.min().map(|(_, i)| i)
+        };
+        let by_place = arm.at.filter(|_| arm.passed < Arm::PASSES).and_then(|(file, from)| first_of(file, from));
+        arm.passed = if by_place.is_some() { arm.passed + 1 } else { 0 };
+        // (After its passes the arm goes to the oldest itself; without one on its way, to the beginning of what waits in that file.)
+        let next = by_place.or_else(|| arm.at.is_none_or(|(file, _)| file != oldest).then(|| first_of(oldest, 0)).flatten()).unwrap_or(0);
+        arm.at = line.get(next).and_then(place).map(|(file, _, end)| (file, end));
+        next
+    }
+
+    /// Those that go with `first` on a hard disk: all that lie on the way behind it, in whatever line and wherever in it.
+    fn on_the_way(&mut self, first: &Read) -> Vec<Underway> {
+        let Some((file, from, mut end)) = first.piece() else { return Vec::new() };
+        let mut near = Vec::new();
+        for (lane, line) in self.waiting.iter().enumerate() {
+            for (i, one) in line.iter().enumerate() {
+                let piece = one.read.piece().filter(|&(other, at, its_end)| std::ptr::eq(file, other) && at >= from && its_end <= from + Arm::TOGETHER);
+                near.extend(piece.map(|(_, at, its_end)| (at, its_end, lane, i)));
+            }
+        }
+        near.sort_unstable();
+        let mut take = Vec::new();
+        for (at, its_end, lane, i) in near {
+            if at > end + Arm::GAP {
+                break;
+            }
+            end = end.max(its_end);
+            take.push((lane, i, at));
+        }
+        // (From the back of each line on, so that the numbers of the others stay.)
+        take.sort_unstable_by_key(|&(lane, i, _)| std::cmp::Reverse((lane, i)));
+        let mut all: Vec<(u64, Underway)> = Vec::with_capacity(take.len());
+        for (lane, i, at) in take {
+            let Some(one) = self.waiting[lane].remove(i) else { continue };
+            self.paid[lane] += one.cost() * Self::PRICE[lane];
+            all.push((at, one));
+        }
+        all.sort_by_key(|&(at, _)| at);
+        if let Some(arm) = &mut self.arm {
+            arm.at = Some((std::ptr::from_ref(file) as usize, end));
+        }
+        all.into_iter().map(|(_, one)| one).collect()
     }
 }
 
@@ -323,10 +401,10 @@ fn part(buffer: &mut Vec<u8>, bytes: usize) -> &mut [u8] {
 
 impl Reads {
     /// With `threads` threads and as many helpers.
-    fn new(threads: usize, store: Option<Store>) -> Reads {
+    fn new(threads: usize, store: Option<Store>, hard_disk: bool) -> Reads {
         let tables = Tables::builtin().inspect_err(|why| tracing::error!("files: no packed texture can be read: {why:?}")).ok();
         Reads {
-            lanes: Mutex::default(),
+            lanes: Mutex::new(Lanes { arm: hard_disk.then(Arm::default), ..Lanes::default() }),
             more: Condvar::new(),
             help: Condvar::new(),
             help_from: threads * 4,
@@ -378,7 +456,13 @@ impl Reads {
                     let wakes = if helps { &self.help } else { &self.more };
                     lanes = wakes.wait(lanes).unwrap_or_else(|e| e.into_inner());
                 };
-                let behind = if lanes.waiting() > self.enough { lanes.behind(lane, &next.read) } else { Vec::new() };
+                let behind = if lanes.arm.is_some() {
+                    lanes.on_the_way(&next.read)
+                } else if lanes.waiting() > self.enough {
+                    lanes.behind(lane, &next.read)
+                } else {
+                    Vec::new()
+                };
                 (lane, next, behind)
             };
             self.counts.waited.fetch_max(next.since.elapsed().as_micros() as u64, Relaxed);
@@ -395,10 +479,11 @@ impl Reads {
 
     /// Does reads that lie one behind the other ([`Lanes::behind`]), with one read of the drive.
     fn finish_all(&self, first: Underway, behind: Vec<Underway>, room: &mut Room) {
-        let ends = behind.last().and_then(|last| last.read.piece());
-        let (Some((file, from, _)), Some((_, _, end))) = (first.read.piece(), ends) else {
+        let ends = behind.iter().map(|one| one.read.piece().map(|(_, _, end)| end)).collect::<Option<Vec<_>>>().and_then(|ends| ends.into_iter().max());
+        let (Some((file, from, its_end)), Some(end)) = (first.read.piece(), ends) else {
             return std::iter::once(first).chain(behind).for_each(|one| self.finish(one, None, room));
         };
+        let end = end.max(its_end);
         let mut together = std::mem::take(&mut room.together);
         let bytes = part(&mut together, (end - from) as usize);
         let began = Instant::now();
@@ -638,9 +723,11 @@ pub(super) fn line() -> String {
 
 /// Starts the threads, and as many helpers. Most of a read's time goes by waiting for the drive, so on a processor with few threads all of ours can
 /// wait at once while hundreds of reads do (a player's log, 6 cores: 3 threads busy nearly all the time, the longest wait 1.5 s).
-pub(super) fn install(threads: usize, store: Option<Store>) -> Result<(), String> {
+///
+/// `hard_disk`: the game is on one, and the reads go by where they lie ([`Arm`]).
+pub(super) fn install(threads: usize, store: Option<Store>, hard_disk: bool) -> Result<(), String> {
     let threads = threads.max(1);
-    if READS.set(Reads::new(threads, store)).is_err() {
+    if READS.set(Reads::new(threads, store, hard_disk)).is_err() {
         return Err("the threads that read are there already".into());
     }
     for i in 0..threads * 2 {

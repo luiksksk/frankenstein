@@ -113,6 +113,52 @@ fn what_lies_behind_a_read_goes_with_it() {
     assert!(lanes.behind(SOON, &read).is_empty() && lanes.waiting() == 3);
 }
 
+/// On a hard disk the reads go by where they lie, those on the way go along from every line, and the oldest is not passed by for ever.
+#[test]
+fn on_a_hard_disk_reads_go_by_where_they_lie() {
+    let folder = Folder::new("arm");
+    let [a, b] = ["a.bin", "b.bin"].map(|name| folder.file(name, &bytes(100, 1)).file());
+    let mut there = [0; 64];
+    let left = Arc::new(Left::default());
+    let mut lanes = Lanes { arm: Some(Arm::default()), ..Lanes::default() };
+    let mut add = |lanes: &mut Lanes, lane: usize, file: &'static File, at: u64| {
+        let read = read_from(Source::File(file, at), 1000, Packing::Stream, &mut there);
+        lanes.add(lane, std::iter::once(Underway::new(read, left.clone())));
+    };
+    let place = |one: &Underway| match one.read.from {
+        Source::File(file, at) => (std::ptr::eq(file, a), at),
+        Source::Memory(_) => unreachable!(),
+    };
+    const MB: u64 = 1 << 20;
+    // What lies within half a megabyte behind each other goes together, whoever wants it, and in the order of the file.
+    for (lane, at) in [(URGENT, 50 * MB), (URGENT, 10 * MB), (SOMETIME, 10 * MB + 200_000), (SOON, 10 * MB + 90_000), (URGENT, 11 * MB)] {
+        add(&mut lanes, lane, a, at);
+    }
+    let (_, first) = lanes.take().unwrap();
+    assert_eq!(place(&first), (true, 10 * MB));
+    let behind: Vec<u64> = lanes.on_the_way(&first.read).iter().map(|one| place(one).1 - 10 * MB).collect();
+    assert_eq!((behind, lanes.waiting()), (vec![90_000, 200_000], 2));
+    // On from there, though another was asked for first; another file only when nothing of this one is in front.
+    add(&mut lanes, URGENT, b, 0);
+    add(&mut lanes, URGENT, a, 0);
+    let order: Vec<_> = std::iter::from_fn(|| lanes.take()).map(|(_, one)| place(&one)).collect();
+    assert_eq!(order, [(true, 11 * MB), (true, 50 * MB), (false, 0), (true, 0)]);
+    // With ever more in front of the arm, one behind it has its turn too.
+    add(&mut lanes, URGENT, a, 100 * MB);
+    assert_eq!(place(&lanes.take().unwrap().1).1, 100 * MB);
+    add(&mut lanes, URGENT, a, 5 * MB);
+    let passed = (101..).map(|n| {
+        add(&mut lanes, URGENT, a, n * MB);
+        place(&lanes.take().unwrap().1).1
+    });
+    assert!(passed.take_while(|&at| at != 5 * MB).count() <= 2 * Arm::PASSES as usize);
+    // The engine's memory has no arm.
+    lanes = Lanes { arm: Some(Arm::default()), ..Lanes::default() };
+    let read = read_from(Source::Memory(1), 64, Packing::None, &mut [0; 64]);
+    lanes.add(URGENT, (0..3).map(|_| Underway::new(read, left.clone())));
+    assert!(lanes.take().is_some() && lanes.on_the_way(&read).is_empty() && lanes.waiting() == 2);
+}
+
 /// Pieces that were read together are as if each had been read by itself, also where one is damaged or the file ends too soon.
 #[test]
 fn pieces_read_together_end_up_in_their_places() {
@@ -127,7 +173,7 @@ fn pieces_read_together_end_up_in_their_places() {
         all.extend([0xEE; 9]);
     }
     all.truncate(all.len() - 9);
-    let ours = Reads::new(1, None);
+    let ours = Reads::new(1, None, false);
     let done = |file: &'static File, count: usize| {
         let left = Arc::new(Left::default());
         left.add(count);

@@ -146,7 +146,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         return Err("PC renderer: the card has no mesh shaders, and the pack was made for one that has".into());
     }
     let most = std::env::var("SUSPECT_NATIVE_PC_RENDER_PIPELINES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or_else(kept_here);
-    let pipelines = Pipelines::with(&device, pack.clone(), PIPELINE_THREADS, compiled)?.at_most(most).without(broken(&device, folder.as_deref())).guarded(without_it);
+    let pipelines = Pipelines::with(&device, pack.clone(), PIPELINE_THREADS, compiled)?.at_most(most).compute_stays(std::env::var("SUSPECT_NATIVE_PC_KEEP_COMPUTE").map_or(true, |v| v.trim() != "0")).without(broken(&device, folder.as_deref())).guarded(without_it);
     let space = Arc::new(Space::new(&device)?);
     // (The older barriers have no such layout.)
     let one = crate::engine::threads::one_queue() && !super::older::on();

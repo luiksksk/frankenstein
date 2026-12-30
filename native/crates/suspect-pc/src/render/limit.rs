@@ -4,14 +4,18 @@
 //! Windows says what it gives us of the card. The player may want the game to stay under less ([`set_most`]). And with [`set_beside`] the textures of the
 //! files go into ordinary memory where the card would come nearer than a tenth to that: the card reads them there over the bus, which is slow, but
 //! what it draws into and its structures for rays keep their places. (Without it Windows chooses what goes, and brings it back late.)
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
 
 use windows::Win32::Graphics::Direct3D12::{D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_CUSTOM, D3D12_MEMORY_POOL_L0};
 use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 /// Bytes the player lets the game have (0: what Windows gives).
 static MOST: AtomicU64 = AtomicU64::new(0);
-static BESIDE: AtomicBool = AtomicBool::new(false);
+/// Whether textures go beside the card: nobody said (0), no (1), yes (2).
+static BESIDE: AtomicU8 = AtomicU8::new(0);
+/// Up to so much for us, where nobody said, they do: a card of 4 GB has no room for what the game holds, and Windows would put away what is drawn into as
+/// readily as a texture.
+const NEEDS_BESIDE: u64 = 5 << 30;
 /// So much stays free under the limit at the least.
 const FREE: u64 = 512 << 20;
 /// So much of the PC's memory, and of what Windows can promise of it, is left to others.
@@ -27,13 +31,21 @@ pub(crate) fn set_most(mib: Option<u64>) {
 
 /// Textures of the files go into ordinary memory when the card's comes near its limit. Counts at once.
 pub(crate) fn set_beside(on: bool) {
-    if BESIDE.swap(on, Relaxed) != on {
+    let says = if on { 2 } else { 1 };
+    if BESIDE.swap(says, Relaxed) != says {
         tracing::info!("PC renderer: textures go beside the card when its memory comes near the limit: {}", if on { "yes" } else { "no" });
     }
 }
 
 pub(crate) fn beside() -> bool {
-    BESIDE.load(Relaxed)
+    beside_with(BESIDE.load(Relaxed), super::card::room())
+}
+
+fn beside_with(says: u8, room: u64) -> bool {
+    match says {
+        0 => (1..=NEEDS_BESIDE).contains(&room) && !super::card::shares_memory(),
+        says => says == 2,
+    }
 }
 
 /// Of so many bytes that there are, those the game may have.
@@ -74,6 +86,13 @@ pub(super) fn ordinary_has(bytes: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_small_card_has_textures_beside_it_unless_somebody_says_no() {
+        const GIB: u64 = 1 << 30;
+        assert_eq!([0, 3 * GIB, 7 * GIB, 11 * GIB].map(|room| beside_with(0, room)), [false, true, false, false]);
+        assert!(!beside_with(1, 3 * GIB) && beside_with(2, 11 * GIB));
+    }
 
     #[test]
     fn a_tenth_stays_free_and_half_a_gigabyte_at_the_least() {

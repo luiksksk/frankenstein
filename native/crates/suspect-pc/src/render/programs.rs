@@ -85,6 +85,16 @@ fn in_turn(of: &Pipeline) -> bool {
 /// The words the engine described an object with.
 pub(crate) type Describe = Box<dyn Fn(usize) -> Option<Arc<[u8]>> + Send + Sync>;
 
+/// What the draws of a frame's scene may wait (`SUSPECT_NATIVE_PC_RENDER_SCENE_WAIT=<ms>`; `all`: as long as any other). One that is on disk is there
+/// within two milliseconds; what has to be compiled takes a tenth of a second and more, on an older processor with others beside it a whole one, and
+/// the picture stood still that long for each.
+fn scene_waits(asked: Option<&str>) -> Option<Duration> {
+    match asked.map(str::trim) {
+        Some("all") => None,
+        asked => Some(Duration::from_millis(asked.and_then(|n| n.parse().ok()).unwrap_or(8))),
+    }
+}
+
 /// The pipeline of a dispatch's raw form ([`super::pack::Pack::with_raw`]).
 fn raw_form(of: &Pipeline) -> Pipeline {
     Pipeline { compute: of.compute.map(super::pack::raw_of), ..of.clone() }
@@ -100,6 +110,10 @@ pub(crate) struct Programs {
     by_object: RwLock<Map<usize, Known>>,
     /// Draws wait this long for a pipeline that is not made yet; then they are left out.
     wait: Duration,
+    /// What the draws of one frame's scene wait together at the most for pipelines that are not made yet. `None`: as long as any other draw.
+    scene_waits: Option<Duration>,
+    /// The turn some of them waited in last (above), and how many microseconds they did then.
+    scene_waited: AtomicU64,
     /// The list of what is drawn with, for the next start.
     drawn: Option<Drawn>,
     pub(crate) counts: Counts,
@@ -116,6 +130,8 @@ pub(crate) struct Counts {
     /// Draws and dispatches left out because their pipeline was not there yet, and because there never will be one.
     pub(crate) late: AtomicU64,
     pub(crate) without: AtomicU64,
+    /// Of the late ones, those of the scene: the next frames draw them again.
+    scene_late: AtomicU64,
     waited_us: AtomicU64,
     /// Made because a draw waited for one that earlier runs met beside them.
     beside: AtomicU64,
@@ -124,6 +140,12 @@ pub(crate) struct Counts {
 }
 
 impl Program {
+    /// Whether what it draws has a place in the depth: a thing, and not something laid over the whole picture.
+    pub(crate) fn is_a_thing(&self) -> bool {
+        use windows::Win32::Graphics::Direct3D12::D3D12_COMPARISON_FUNC_ALWAYS;
+        self.of.graphics.as_ref().is_some_and(|g| g.depth.DepthEnable.as_bool() && g.depth.DepthFunc != D3D12_COMPARISON_FUNC_ALWAYS)
+    }
+
     /// Its programs' hashes: compute, vertex, pixel.
     pub(super) fn hashes(&self) -> [Option<u64>; 3] {
         [self.of.compute, self.of.vertex, self.of.pixel]
@@ -142,7 +164,7 @@ impl Program {
 
 impl Programs {
     pub(crate) fn new(pipelines: Pipelines, describe: Describe, wait: Duration) -> Programs {
-        Programs { pipelines, has_raw: Box::new(|_| false), describe, by_object: RwLock::default(), wait, drawn: None, counts: Counts::default(), failed: Mutex::default(), waited_for: Default::default() }
+        Programs { pipelines, has_raw: Box::new(|_| false), describe, by_object: RwLock::default(), wait, scene_waits: scene_waits(std::env::var("SUSPECT_NATIVE_PC_RENDER_SCENE_WAIT").ok().as_deref()), scene_waited: AtomicU64::new(0), drawn: None, counts: Counts::default(), failed: Mutex::default(), waited_for: Default::default() }
     }
 
     /// With the raw forms of `pack`.
@@ -236,6 +258,12 @@ impl Programs {
 
     /// The pipeline to draw with now. `None`: not yet, or never (counted), or the player wants none of it.
     pub(crate) fn ready<'a>(&self, p: &'a Program, quad: bool) -> Option<&'a Arc<Made>> {
+        self.ready_for(p, quad, &|| false)
+    }
+
+    /// The same for a draw. `of_scene`: whether it is of a thing in the picture, which every frame draws anew: then hardly anything waits for it, and
+    /// it is there some frames later.
+    pub(crate) fn ready_for<'a>(&self, p: &'a Program, quad: bool, of_scene: &dyn Fn() -> bool) -> Option<&'a Arc<Made>> {
         if light::left_out(p.light) {
             return None;
         }
@@ -262,7 +290,7 @@ impl Programs {
             && !self.is_there(&front.made, &|| {
                 drop(self.pipelines.front(&p.of, true));
                 self.ask_beside(&p.of, quad);
-            })
+            }, of_scene)
         {
             return None;
         }
@@ -270,11 +298,11 @@ impl Programs {
             drop(self.pipelines.get(&p.of, quad));
             self.ask_beside(&p.of, quad);
         };
-        (there || self.is_there(made, &again)).then_some(made)
+        (there || self.is_there(made, &again, of_scene)).then_some(made)
     }
 
     /// Whether a pipeline a draw wants is made, or is while that waits for it. `again` asks for it once more.
-    fn is_there(&self, made: &Made, again: &dyn Fn()) -> bool {
+    fn is_there(&self, made: &Made, again: &dyn Fn(), of_scene: &dyn Fn() -> bool) -> bool {
         if self.pipelines.want(made) {
             return true;
         }
@@ -292,10 +320,19 @@ impl Programs {
         }
         let began = Instant::now();
         self.counts.standing.fetch_add(1, Relaxed);
-        let there = !self.wait.is_zero() && made.wait(self.wait).is_some();
+        let most = self.scene_waits.filter(|&all| all < self.wait && of_scene()).map(|all| all.saturating_sub(self.waited_for_scene()));
+        let there = !self.wait.is_zero() && made.wait(most.unwrap_or(self.wait)).is_some();
         self.counts.standing.fetch_sub(1, Relaxed);
         self.counts.waited_us.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
         slow::spent(On::Programs, began.elapsed());
+        if most.is_some() {
+            self.scene_did_wait(began.elapsed());
+            if !there && made.failed().is_none() {
+                self.counts.late.fetch_add(1, Relaxed);
+                self.counts.scene_late.fetch_add(1, Relaxed);
+                return false;
+            }
+        }
         if !there {
             // (Whoever asks only once would else never hear why.)
             made.failed().inspect(|why| self.say(why));
@@ -305,6 +342,18 @@ impl Programs {
             self.counts.late.fetch_add(1, Relaxed);
         }
         there
+    }
+
+    /// How long the draws of this frame's scene have waited, all together.
+    fn waited_for_scene(&self) -> Duration {
+        let (turn, waited) = (self.pipelines.turn_now(), self.scene_waited.load(Relaxed));
+        Duration::from_micros(if (waited >> 32) as u32 == turn { waited & u64::from(u32::MAX) } else { 0 })
+    }
+
+    fn scene_did_wait(&self, long: Duration) {
+        let turn = u64::from(self.pipelines.turn_now());
+        let long = (long.as_micros() as u64).min(1 << 24);
+        let _ = self.scene_waited.fetch_update(Relaxed, Relaxed, |was| Some(if was >> 32 == turn { was + long } else { turn << 32 | long }));
     }
 
     /// A draw waits for a pipeline. To look at more than a hundred beside it takes a while, so the draw only says which one it is.
@@ -384,7 +433,7 @@ impl Programs {
         format!(
             "pipelines: {} objects of the engine's ({} not understood), {} made in {:.0} ms of threads (longest {:.0} ms), {} of them from disk in {:.0} ms, {} gone again ({} \
              may stay), {} waiting, {} failed; \
-             {} draws left out until theirs is there, {} for good; waited {} ms; {} root signatures; {}; {} drawn with so far, in all runs; {} asked for beside one a draw waited for",
+             {} draws left out until theirs is there ({} of things in the picture), {} for good; waited {} ms; {} root signatures; {}; {} drawn with so far, in all runs; {} asked for beside one a draw waited for",
             n(&c.objects),
             n(&c.unknown),
             s.made,
@@ -397,6 +446,7 @@ impl Programs {
             s.waiting,
             s.failed,
             n(&c.late),
+            n(&c.scene_late),
             n(&c.without),
             n(&c.waited_us) / 1000,
             s.signatures,

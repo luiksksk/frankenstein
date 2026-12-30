@@ -515,6 +515,19 @@ struct Cell {
     known: bool,
 }
 
+/// Whether a view of `len` bytes that a dispatch reads has to be a view, and not a short address.
+///
+/// Such an address says where bytes begin and not where they end. Behind the end of a view the console reads noughts, and there it is whatever lies
+/// next in memory. The programs that shade what a ray hit read there all the time: the engine gives them one row of what it keeps for its instances,
+/// where a draw has one for each, and they ask for that of the instance that was hit. What they found made props in windows and mirrors black for
+/// single frames. `SUSPECT_NATIVE_RENDER_ROWS_END=0`: by the short address, with whatever lies behind.
+fn ends(len: u64) -> bool {
+    /// One such row.
+    const ROW: u64 = 64;
+    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("SUSPECT_NATIVE_RENDER_ROWS_END").map_or(true, |v| v.trim() != "0"));
+    (1..=ROW).contains(&len) && *ON
+}
+
 const EMPTY: Cell = Cell { record: 0, slot: NULL, short: 0, va: 0, known: true };
 
 /// Which table words a cached entry of a table holds: the plan and stage whose special entries it was built for, the
@@ -1765,7 +1778,9 @@ impl Recorder {
                 r.counts.masked.fetch_add(1, Relaxed);
                 return None;
             }
-            let made = r.programs.ready(p, quad.is_some())?;
+            // (A thing with a place of its own in the depth, not one that fills the picture with something.)
+            let depth: usize = ctx!(self, at::DEPTH);
+            let made = r.programs.ready_for(p, quad.is_some(), &|| p.is_a_thing() && super::targets::is_scene(depth))?;
             Some((made, quad.unwrap_or(0xf)))
         }
     }
@@ -2097,12 +2112,13 @@ impl Recorder {
             return c;
         }
         // SAFETY: the caller's: a record the engine wrote.
-        let c = unsafe { self.look_up(c.record) };
+        let c = unsafe { self.look_up(c.record, n == 1) };
         self.tables[n][i].cells[entry as usize] = c;
         c
     }
 
-    unsafe fn look_up(&mut self, record: u64) -> Cell {
+    /// What a record says that was made for a draw. `dispatch`: a dispatch reads it ([`ends`]).
+    unsafe fn look_up(&mut self, record: u64, dispatch: bool) -> Cell {
         if record == 0 {
             return EMPTY;
         }
@@ -2149,6 +2165,7 @@ impl Recorder {
                     }
                     r.why_of("constants of a draw the programs cannot name", || format!("{len} bytes at {address:#x}"));
                 }
+                let short = if dispatch && constants.is_none() && ends(len) { 0 } else { short };
                 Cell { record, slot: NONE, short, va, known: true }
             }
             None => Cell { record, slot: NONE, short: 0, va: 0, known: true },
@@ -2420,7 +2437,7 @@ impl Recorder {
                         }
                         Some(c) => {
                             // SAFETY: the caller's: a record the engine wrote.
-                            let c = unsafe { self.look_up(c.record) };
+                            let c = unsafe { self.look_up(c.record, n == 1) };
                             self.tables[n][i].cells[e as usize] = c;
                             c
                         }

@@ -66,6 +66,47 @@ unsafe fn read(record: u64, depth: bool) -> Option<Shows> {
     }
 }
 
+/// How wide and how high the picture is that the engine shows, one above the other.
+static SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(super) fn picture_is(size: [u32; 2]) {
+    SHOWN.store(u64::from(size[0]) << 32 | u64::from(size[1]), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether a depth buffer of this size is the scene's: as wide for its height as the picture. (What the engine draws once and keeps, shadows, atlases,
+/// what mirrors itself in all directions, is square, or as wide as it needs.)
+fn is_of_picture(size: [u64; 2], picture: [u64; 2]) -> bool {
+    let ([w, h], [pw, ph]) = (size, picture);
+    let across = (w * ph).abs_diff(h * pw);
+    ph != 0 && pw != ph && w >= 480 && across * 40 <= h * pw
+}
+
+/// Whether the engine's depth view `view` is of the scene's.
+///
+/// # Safety
+/// A depth view of the engine's, alive, or 0.
+pub(super) unsafe fn is_scene(view: usize) -> bool {
+    if view == 0 {
+        return false;
+    }
+    // SAFETY: the caller's.
+    let Some(shows) = (unsafe { read(get::<u64>(view + 0x20), true) }) else { return false };
+    let (shape, shown) = (super::textures::Shape::of(&shows.shape), SHOWN.load(std::sync::atomic::Ordering::Relaxed));
+    shape.depth == 1 && is_of_picture([shape.width, u64::from(shape.height)], [shown >> 32, shown & 0xffff_ffff])
+}
+
+#[cfg(test)]
+#[test]
+fn the_scenes_depth_is_told_from_what_is_drawn_once() {
+    for scene in [[1920, 1080], [1280, 720], [960, 540], [1114, 626], [640, 360]] {
+        assert!(is_of_picture(scene, [1920, 1080]), "{scene:?}");
+    }
+    for other in [[2048, 2048], [4096, 2048], [1024, 512], [1920, 1200], [320, 180], [1080, 1920]] {
+        assert!(!is_of_picture(other, [1920, 1080]), "{other:?}");
+    }
+    assert!(!is_of_picture([1920, 1080], [0, 0]), "nothing was shown yet");
+}
+
 /// A target view of ours. (It does not keep its texture alive: every recorder has hundreds of these, for longer than the engine has the textures.)
 pub(crate) struct Target {
     shows: Shows,

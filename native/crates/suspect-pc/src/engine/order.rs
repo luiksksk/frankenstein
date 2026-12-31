@@ -42,6 +42,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
+use super::lighting_split::{self, Part};
 use super::wakes::PhaseQueue;
 use suspect_game::hooks::{Hooks, PhaseRing};
 use windows::Win32::System::Threading::{
@@ -59,6 +60,9 @@ const LONG: u32 = 3_000;
 const REACH: u32 = 120;
 /// A kind that was not recorded for so many frames is not the longest of all.
 const GONE: u32 = 8;
+/// The job that counts, in the processor's memory, what the scene with the water draws as it is recorded, and that one.
+const COUNTS: usize = 36;
+const WATER: usize = 11;
 /// No kind of job.
 const NO_KIND: u32 = u32::MAX;
 
@@ -159,6 +163,9 @@ struct State {
     building: AtomicU32,
     frame: AtomicU32,
     awaited: AtomicU32,
+    /// How many [`COUNTS`] of this frame that come before its [`WATER`] are not recorded yet, and whether that was queued. (For the parts of one that is cut.)
+    counting: AtomicU32,
+    water: AtomicBool,
     /// By [`What`], since the last line.
     counts: [AtomicU64; 5],
     tally: Mutex<Tally>,
@@ -376,6 +383,8 @@ impl State {
             building: AtomicU32::new(0),
             frame: AtomicU32::new(0),
             awaited: AtomicU32::new(NO_KIND),
+            counting: AtomicU32::new(0),
+            water: AtomicBool::new(false),
             counts: [const { AtomicU64::new(0) }; 5],
             tally: Mutex::new(Tally::NONE),
         }
@@ -394,6 +403,24 @@ impl State {
         if n != 0 {
             self.counts[what as usize].fetch_add(n, Relaxed);
         }
+    }
+
+    /// What kind a job in the ring counts as: the parts of one that was cut are kinds of their own. (A job begins with its phase's record.)
+    ///
+    /// # Safety
+    /// One of the engine's jobs.
+    unsafe fn kind(&self, job: usize) -> usize {
+        // SAFETY (both): by contract.
+        match lighting_split::part_of(unsafe { (job as *const usize).read() }) {
+            Some(part) => part.kind(),
+            None => unsafe { ((job + self.ring.task_id) as *const u32).read() as usize },
+        }
+    }
+
+    /// Whether a job of this kind is a part that would wait for another now, or read what is still being counted.
+    fn too_early(&self, kind: usize) -> bool {
+        let counted = matches!(Part::of_kind(kind), Some(Part::Water | Part::WaterSecond)) && self.counting.load(Acquire) > 0;
+        counted || !lighting_split::may_begin(kind)
     }
 
     /// The longest kind of all that the last frames had.
@@ -441,7 +468,7 @@ impl State {
             }
             let slots = (ring - r.slots_before) as *mut usize;
             let job = |k: usize| slots.add((read + 1 + k) % r.len).read();
-            let kind = |job: usize| ((job + r.task_id) as *const u32).read() as usize;
+            let kind = |job: usize| self.kind(job);
             let threads = (self.threads as *const u32).read_volatile();
             let ahead = self.ahead.load(Relaxed);
             let awaited = self.awaited.load(Relaxed);
@@ -480,6 +507,7 @@ impl State {
                     // (Another stays where it is, and still keeps the others busy.)
                     w.ready &= may != May::Longest || is as u32 == awaited;
                 }
+                waits[n].ready &= !self.too_early(is);
                 n += 1;
             }
             if n == 0 {
@@ -523,7 +551,8 @@ impl State {
         kind.begins.store(average(kind.begins.load(Relaxed), began.max(1)), Relaxed);
         let long = kind.takes.load(Relaxed) >= LONG;
         let own = if self.on && (long || short_too()) { raise(long) } else { None };
-        let noted = crate::render::noted::job(took.kind);
+        // (Of the lighting's parts the lights themselves are the one whose lists another thread does the driver's part of: one at a time is.)
+        let noted = crate::render::noted::job(if took.kind == Part::Fourth.kind() { Part::LIGHTING_KIND } else { took.kind });
         BUILDS.set(false);
         let answer = super::phases::records(f);
         if let Some(own) = own {
@@ -547,10 +576,17 @@ impl State {
         if took.builds {
             self.building.fetch_sub(1, Relaxed);
         }
+        if took.kind == COUNTS {
+            // (Never below nought: another frame may have begun.)
+            let _ = self.counting.fetch_update(Release, Relaxed, |n| n.checked_sub(1));
+        }
         answer
     }
 
     fn name(&self, kind: usize) -> String {
+        if let Some(part) = Part::of_kind(kind) {
+            return part.name().into();
+        }
         self.names.iter().find(|(id, _)| *id as usize == kind).map_or_else(|| format!("job {kind}"), |(_, name)| name.to_string())
     }
 
@@ -608,11 +644,19 @@ extern "system" fn made(job: usize, record: usize, number: u32, index: u32, coun
             super::object_room::look();
             super::job_room::look();
             s.begins();
+            s.counting.store(0, Relaxed);
+            s.water.store(false, Relaxed);
         }
         s.jobs.fetch_add(1, Relaxed);
+        // SAFETY: the job the engine has just filled in.
+        let (kind, engines) = unsafe { (s.kind(job), ((job + s.ring.task_id) as *const u32).read() as usize) };
+        match engines {
+            COUNTS if !s.water.load(Relaxed) => _ = s.counting.fetch_add(1, Relaxed),
+            WATER => s.water.store(true, Relaxed),
+            _ => {}
+        }
         if super::phases::on() {
-            // SAFETY: the job the engine has just filled in.
-            super::phases::queues(job, unsafe { ((job + s.ring.task_id) as *const u32).read() }, index);
+            super::phases::queues(job, kind as u32, index);
         }
     }
 }

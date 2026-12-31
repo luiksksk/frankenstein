@@ -20,6 +20,7 @@ mod instance_list;
 mod job_share;
 pub(crate) mod job_room;
 pub(crate) mod jobs;
+mod lighting_split;
 #[cfg(test)]
 mod mapped;
 pub(crate) mod object_room;
@@ -160,6 +161,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     unsafe { ray_scene::install(crate::title::BUILD, base) };
     // SAFETY: by contract.
     unsafe { sooner::install(base) };
+    // (Only if it is asked for: `SUSPECT_NATIVE_LIGHTING_SPLIT=1`.)
+    lighting_split::install(base);
     // (These two unless they are turned off: `SUSPECT_NATIVE_WEATHER_FIX=0`, `SUSPECT_NATIVE_RAIN_FIX=0`.)
     weather::install(base);
     rain::install(base, weather::installed());

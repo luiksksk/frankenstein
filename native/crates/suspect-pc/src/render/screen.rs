@@ -417,13 +417,13 @@ impl State {
         }
         // (Who sees to the times of generated pictures wants no wait here.)
         if intels {
-            xefg::before_present();
+            xefg::before_present(marked);
         }
         let done = chain.present(if through { streamline::on() } else { intels || self.generated.on() });
+        reflex::present_end(marked);
         if intels {
             xefg::after_present();
         }
-        reflex::present_end(marked);
         if through && let Err(why) = &done {
             streamline::retire(why.clone());
         }

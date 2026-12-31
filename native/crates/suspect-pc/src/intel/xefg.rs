@@ -15,7 +15,7 @@ use std::ffi::{CStr, c_char, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::{Acquire, Relaxed, Release}};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct3D12::{D3D12_RESOURCE_STATES, ID3D12CommandQueue, ID3D12Device, ID3D12GraphicsCommandList, ID3D12Resource};
@@ -441,11 +441,72 @@ unsafe extern "C" fn log(message: *const c_char, level: u32, _: *mut c_void) {
     }
 }
 
+/// `SUSPECT_NATIVE_XELL_BEFORE_PADS` (on; `0`: off): XeLL holds the game's tick back before it reads the pads and is told of each part of a frame where that
+/// happens, by the numbers of Reflex's marks ([`crate::render::reflex`]). Off: it is told of all of them once the frame is built, with nothing left to hold
+/// back. (Darner's `f23b2692`, GPL-3.0-or-later.) Off too where both sleepers are asked for.
+static BEFORE_PADS: LazyLock<bool> = LazyLock::new(|| super::on_by_default("SUSPECT_NATIVE_XELL_BEFORE_PADS") && !crate::render::reflex::both());
+
+/// XeLL, for the threads that do a frame's parts. It goes with the last who has it.
+pub(crate) struct Latency {
+    api: &'static Api,
+    of: Handle,
+    /// Whether it still waits; since the last present, how long it did in all and the longest, in milliseconds.
+    slept: Mutex<(Waits, f64, f32)>,
+}
+
+// SAFETY: the library is made to be told of a frame by the thread each part runs on.
+unsafe impl Send for Latency {}
+// SAFETY: as above.
+unsafe impl Sync for Latency {}
+
+impl Latency {
+    fn slept(&self) -> MutexGuard<'_, (Waits, f64, f32)> {
+        self.slept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Before anything of `frame` begins: returns when it may.
+    pub(crate) fn sleep(&self, frame: u64) -> i32 {
+        if self.slept().0 == Waits::Never {
+            return SUCCESS;
+        }
+        let started = std::time::Instant::now();
+        // SAFETY: a live XeLL context.
+        let answer = unsafe { (self.api.xell_sleep)(self.of, frame as u32) };
+        let ms = started.elapsed().as_secs_f32() * 1000.0;
+        let mut slept = self.slept();
+        slept.1 += f64::from(ms);
+        slept.2 = slept.2.max(ms);
+        if slept.0.took(ms) {
+            tracing::warn!(
+                ms,
+                "XeSS frame generation: XeLL's wait holds back every frame; the frames are not given to it any more \
+                 (SUSPECT_NATIVE_XELL_SLEEP=1 keeps it)"
+            );
+        }
+        answer
+    }
+
+    /// `kind`: `XELL_*`, numbered as NVIDIA's.
+    pub(crate) fn mark(&self, frame: u64, kind: u32) -> i32 {
+        // SAFETY: a live XeLL context.
+        unsafe { (self.api.xell_marker)(self.of, frame as u32, kind) }
+    }
+}
+
+impl Drop for Latency {
+    fn drop(&mut self) {
+        // SAFETY: a context we made and nobody uses any more.
+        unsafe { (self.api.xell_destroy)(self.of) };
+    }
+}
+
 /// The running contexts: XeFG's and XeLL's, the present id both carry, the flags it was made with.
 struct Running {
     fg: Handle,
-    xell: Handle,
+    xell: Arc<Latency>,
     id: u32,
+    /// The highest id that was presented: the library wants them to rise.
+    last: u32,
     flags: u32,
     /// The vendor of the card, for the multiplier ([`interpolated_for`]), and the SDK's most.
     vendor: Option<u32>,
@@ -457,7 +518,6 @@ struct Running {
     told: Option<std::time::Instant>,
     /// The frame id last given to `xellSleep`.
     slept: Option<u32>,
-    waits: Waits,
     meter: Meter,
     /// The input copies of the last frames tagged ([`keeps_inputs`]).
     kept: std::collections::VecDeque<std::sync::Arc<dyn std::any::Any + Send + Sync>>,
@@ -561,10 +621,15 @@ fn held() -> std::sync::MutexGuard<'static, Option<Running>> {
 /// Lets go of Intel's contexts of a swap chain made before (the window it was made for is gone). The swap chain
 /// itself was released first by its presenter.
 fn retire(api: &Api, mut r: Running) {
-    // SAFETY: contexts we made and no longer use.
-    unsafe {
-        (api.destroy)(r.fg);
-        (api.xell_destroy)(r.xell);
+    // SAFETY: a context we made and no longer use.
+    unsafe { (api.destroy)(r.fg) };
+    // (A tick may just be held back by it. Another is made only after this one is gone.)
+    crate::render::reflex::by_intel(None);
+    for _ in 0..100 {
+        if Arc::strong_count(&r.xell) == 1 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
     // (Behind what runs now.)
     super::host::retire(std::mem::take(&mut r.kept));
@@ -670,10 +735,16 @@ pub(crate) fn swap_chain(
         format = desc.Format.0,
         "XeSS frame generation: Intel's swap chain presents (UI mode backbuffer + HUD-less, XeLL on)"
     );
+    let waits = Waits::asked(suspect_core::switch::word("SUSPECT_NATIVE_XELL_SLEEP", &["0", "1", "auto"]));
+    let xell = Arc::new(Latency { api, of: xell, slept: Mutex::new((waits, 0.0, 0.0)) });
+    if *BEFORE_PADS {
+        crate::render::reflex::by_intel(Some(&xell));
+    }
     *held() = Some(Running {
         fg,
         xell,
         id: 0,
+        last: 0,
         flags,
         vendor,
         sdk_most,
@@ -681,7 +752,6 @@ pub(crate) fn swap_chain(
         enabled: false,
         told: None,
         slept: None,
-        waits: Waits::asked(suspect_core::switch::word("SUSPECT_NATIVE_XELL_SLEEP", &["0", "1", "auto"])),
         meter: Meter::new(),
         kept: std::collections::VecDeque::new(),
     });
@@ -834,16 +904,18 @@ pub(crate) fn tag(list: &ID3D12GraphicsCommandList, hudless: Option<Hudless>, si
     let mut running = held();
     let r = running.as_mut()?;
     let api = api()?;
-    let id = r.id;
-    sleep(api, r);
-    // SAFETY: a live XeLL context; markers of the frame's id.
-    unsafe {
+    if *BEFORE_PADS {
+        r.id = crate::render::reflex::next_present() as u32;
+    } else {
+        sleep(r);
         for marker in [XELL_SIMULATION_START, XELL_SIMULATION_END, XELL_RENDERSUBMIT_START] {
-            (api.xell_marker)(r.xell, id, marker);
+            r.xell.mark(r.id.into(), marker);
         }
     }
+    let id = r.id;
     // Taken each frame (with generation paused too), so an earlier frame's inputs never reach a later one.
-    let input = super::dlssfg::take_for_xefg();
+    // (A picture no tick made may have come between two that one did, with a number above the second's.)
+    let input = super::dlssfg::take_for_xefg().filter(|_| !*BEFORE_PADS || id > r.last);
     // The menu's frame generation: off pauses, another count is set within what the card gives.
     let asked_now = multiplier_asked(GENERATOR, super::dlssfg::asked_count());
     if asked_now == 0 {
@@ -957,23 +1029,11 @@ pub(crate) fn tag(list: &ID3D12GraphicsCommandList, hudless: Option<Hudless>, si
 }
 
 /// XeLL's wait before the frame of `r.id`, once per id: the first XeLL call with a new id while latency reduction
-/// is on.
-fn sleep(api: &Api, r: &mut Running) {
-    if r.slept != Some(r.id) && r.waits != Waits::Never {
-        let started = std::time::Instant::now();
-        // SAFETY: a live XeLL context.
-        unsafe { (api.xell_sleep)(r.xell, r.id) };
-        let ms = started.elapsed().as_secs_f32() * 1000.0;
-        r.meter.sleep_ms += f64::from(ms);
-        r.meter.sleep_longest_ms = r.meter.sleep_longest_ms.max(ms);
+/// is on. (Without [`BEFORE_PADS`].)
+fn sleep(r: &mut Running) {
+    if r.slept != Some(r.id) {
+        r.xell.sleep(r.id.into());
         r.slept = Some(r.id);
-        if r.waits.took(ms) {
-            tracing::warn!(
-                ms,
-                "XeSS frame generation: XeLL's wait holds back every frame; the frames are not given to it any more \
-                 (SUSPECT_NATIVE_XELL_SLEEP=1 keeps it)"
-            );
-        }
     }
 }
 
@@ -1031,16 +1091,20 @@ fn set_enabled(api: &Api, r: &mut Running, on: bool) {
     }
 }
 
-/// Right before the present call: the frame's id handed to the swap chain.
-pub(crate) fn before_present() {
-    let running = held();
-    let Some(r) = running.as_ref() else { return };
+/// Right before the present call: the frame's id handed to the swap chain. `marked`: the number in Reflex's marks.
+pub(crate) fn before_present(marked: u64) {
+    let mut running = held();
+    let Some(r) = running.as_mut() else { return };
     let Some(api) = api() else { return };
-    // SAFETY: live contexts.
-    unsafe {
-        (api.xell_marker)(r.xell, r.id, XELL_RENDERSUBMIT_END);
-        (api.set_present_id)(r.fg, r.id);
-        (api.xell_marker)(r.xell, r.id, XELL_PRESENT_START);
+    if *BEFORE_PADS {
+        r.id = marked as u32;
+    } else {
+        r.xell.mark(r.id.into(), XELL_RENDERSUBMIT_END);
+    }
+    // SAFETY: a live context.
+    unsafe { (api.set_present_id)(r.fg, r.id) };
+    if !*BEFORE_PADS {
+        r.xell.mark(r.id.into(), XELL_PRESENT_START);
     }
 }
 
@@ -1057,12 +1121,15 @@ pub(crate) fn after_present() {
     let Some(r) = running.as_mut() else { return };
     let Some(api) = api() else { return };
     let mut status = PresentStatus::default();
-    // SAFETY: live contexts and room for the answer.
-    let read = unsafe {
-        (api.xell_marker)(r.xell, r.id, XELL_PRESENT_END);
-        (api.last_status)(r.fg, &mut status)
-    };
-    r.id = r.id.wrapping_add(1);
+    if !*BEFORE_PADS {
+        r.xell.mark(r.id.into(), XELL_PRESENT_END);
+    }
+    // SAFETY: a live context and room for the answer.
+    let read = unsafe { (api.last_status)(r.fg, &mut status) };
+    r.last = r.last.max(r.id);
+    if !*BEFORE_PADS {
+        r.id = r.id.wrapping_add(1);
+    }
     // A status Intel's call did not give is not read: nothing counted from it, no failure said from it
     // (`SUSPECT_NATIVE_XEFG_STATUS_CHECK`, on).
     let known = read == SUCCESS || !status_check();
@@ -1073,9 +1140,16 @@ pub(crate) fn after_present() {
             tracing::warn!(result = read, "XeSS frame generation: the present's status could not be read; not counted");
         }
     }
+    {
+        let mut slept = r.xell.slept();
+        r.meter.sleep_ms += std::mem::take(&mut slept.1);
+        r.meter.sleep_longest_ms = r.meter.sleep_longest_ms.max(std::mem::take(&mut slept.2));
+    }
     r.meter.presented(known.then_some(status.frames_presented));
-    // The next frame starts here on the presenting thread: XeLL's wait for it.
-    sleep(api, r);
+    if !*BEFORE_PADS {
+        // The next frame starts here on the presenting thread: XeLL's wait for it.
+        sleep(r);
+    }
     if r.enabled && status.frame_gen_result < 0 {
         // Said for the first few: generation is enabled again at the next tagged frame, so a lasting failure would
         // otherwise say it every other frame.

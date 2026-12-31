@@ -1,0 +1,3 @@
+﻿$env:Path="$env:USERPROFILE\.cargo\bin;C:\Program Files\Git\cmd;$env:Path"; $env:SUSPECT_NATIVE_BUILD='v0.2.8'; $env:SUSPECT_NATIVE_BUILD_ID='v0.2.8-medir'; $p="$HOME\frankenstein-pecas"; $env:SUSPECT_NATIVE_NATIVE_USUAL="$p\usuais.bin"; $env:SUSPECT_NATIVE_TEST_DXC='C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\dxc.exe'; $env:SUSPECT_NATIVE_D3D12_DIR="$p\d3d12"; $env:SUSPECT_TEST_D3D12="$p\d3d12\"
+cd "$HOME\frankenstein\native"; $o="$p\teste-barreiras.txt"
+cmd /c "cargo test --locked --release -p suspect-pc --lib -- --ignored --nocapture --test-threads=1 render::barriers_cost 2>&1" | Out-File $o -Encoding utf8; "barreiras: $LASTEXITCODE"; Get-Content $o | Select-String "^error" -Context 0,9 | Select-Object -First 5; Get-Content $o -Tail 50

@@ -101,6 +101,14 @@ fn the_engine_s_calls_go_on_with_our_device_list_and_textures() {
 }
 
 #[test]
+fn a_version_is_found_by_its_beginning_and_numbers_stay_in_their_bounds() {
+    let has = [(9, "4.1.2"), (7, "3.1.6"), (5, "2.3.4")].map(|(id, name)| (id, name.to_owned()));
+    assert_eq!([None, Some(""), Some("auto"), Some("3.1.6"), Some("3"), Some(" 2.3 "), Some("3.1.5"), Some("31")].map(|s| asked(&has, s)), [None, None, None, Some(7), Some(7), Some(5), None, None]);
+    assert_eq!(tunes("velocity=0, disocclusion=-3 Shading=1.5"), (vec![(0, 0.0), (4, -1.0), (2, 1.5)], vec![]));
+    assert_eq!(tunes("sharp=1 velocity reactive=NaN"), (vec![], vec!["sharp=1", "velocity", "reactive=NaN"]));
+}
+
+#[test]
 fn the_player_s_upscaler_takes_the_place_of_amd_s_in_a_copy() {
     let root = std::env::temp_dir().join(format!("hustler-fsr-own-{}", std::process::id()));
     let (home, amd) = (root.join("home"), root.join("fsr"));

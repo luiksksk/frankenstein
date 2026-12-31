@@ -404,6 +404,16 @@ fn only_the_far_windows_wait_unasked() {
     assert!(!waits_for_windows(Some(0xa09d_cf11_2c93_45a6), indirect) && !waits_for_windows(None, indirect));
 }
 
+#[test]
+fn whatever_makes_blocks_waits_unasked() {
+    let of = |compute, pixel| [compute, None, pixel];
+    assert!(waits_for_blocks(of(None, Some(0x7684_dd77_8f02_c82f)), false) && !waits_for_blocks(of(None, Some(0x52)), false));
+    assert!(waits_for_blocks(of(Some(0x542c_f11d_9113_c8ad), None), true) && !waits_for_blocks(of(Some(0x54), None), true));
+    assert!(waits_for_blocks(of(Some(0x6c41_60ea_b4a5_73bb), None), true));
+    // (A context keeps the names of the last program of the other kind.)
+    assert!(!waits_for_blocks(of(Some(0x542c_f11d_9113_c8ad), Some(0x52)), false) && !waits_for_blocks(of(None, None), true));
+}
+
 /// A texture that was read and is copied into stays at home for both: the engine's wait is all there is.
 #[test]
 fn a_copy_over_a_texture_waits_for_who_read_it() {

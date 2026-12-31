@@ -76,7 +76,8 @@ impl Gpu {
                 Err(_) => match std::env::var("SUSPECT_TEST_D3D12") {
                     Ok(folder) => device = Some(of_folder(&folder).expect("the Direct3D asked for")),
                     Err(_) => D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_1, &mut device).ok()?,
-                },            }
+                },
+            }
             let device = device?;
             super::older::look(&device);
             super::cvv::tried(&device);

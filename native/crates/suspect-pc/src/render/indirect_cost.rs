@@ -44,13 +44,16 @@ fn what_calls_with_nothing_to_do_cost() {
         d.CreateQueryHeap(&D3D12_QUERY_HEAP_DESC { Type: D3D12_QUERY_HEAP_TYPE_TIMESTAMP, Count: 2, NodeMask: 0 }, &mut queries).unwrap();
         let (queries, times) = (queries.unwrap(), committed(d, D3D12_HEAP_TYPE_DEFAULT, 16, D3D12_RESOURCE_FLAG_NONE));
         let rate = gpu.queue.GetTimestampFrequency().unwrap() as f64;
-        for (name, direct, half, other_state, view) in [
-            ("a plain call of one group", true, 1, false, false),
-            ("read by the card, one group", false, 1, false, false),
-            ("read by the card, nothing", false, 0, false, false),
-            ("  the same, a root view set before each", false, 0, false, true),
-            ("  the same, another state before each", false, 0, true, true),
-            ("a plain call of nothing, another state before each", true, 0, true, true),
+        for (name, direct, half, other_state, view, counted) in [
+            ("a plain call of one group", true, 1, false, false, false),
+            ("read by the card, one group", false, 1, false, false, false),
+            ("  the same, its groups as the number of commands too", false, 1, false, false, true),
+            ("read by the card, nothing", false, 0, false, false, false),
+            ("  the same, its groups as the number of commands too", false, 0, false, false, true),
+            ("  the same, a root view set before each", false, 0, false, true, false),
+            ("  the same, another state before each", false, 0, true, true, false),
+            ("  the same, another state before each, counted", false, 0, true, true, true),
+            ("a plain call of nothing, another state before each", true, 0, true, true, false),
         ] {
             let mut least = f64::MAX;
             for _ in 0..5 {
@@ -68,6 +71,9 @@ fn what_calls_with_nothing_to_do_cost() {
                         }
                         if direct {
                             l.Dispatch(half as u32, 1, 1);
+                        } else if counted {
+                            let at = half * EACH * 12 + i * 12;
+                            l.ExecuteIndirect(&calls, 1, &numbers, at, &numbers, at);
                         } else {
                             l.ExecuteIndirect(&calls, 1, &numbers, half * EACH * 12 + i * 12, None, 0);
                         }

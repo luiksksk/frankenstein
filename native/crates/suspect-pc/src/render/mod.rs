@@ -164,6 +164,8 @@ mod barriers_cost;
 #[cfg(test)]
 mod indirect_cost;
 #[cfg(test)]
+mod mesh_cost;
+#[cfg(test)]
 mod mesh_forms;
 
 pub(crate) use files::Landing;

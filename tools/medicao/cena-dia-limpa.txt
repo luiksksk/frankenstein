@@ -1,0 +1,16 @@
+go dia -652.87 -182.82 2.39 0
+freeze on
+clock 12:00
+weather am_sunny
+empty on
+player hide
+camera -652.87 -182.82 5.5 -4 90
+ready 120
+wait 10
+measure dia90 30
+shot dia90
+camera -652.87 -182.82 5.5 -4 270
+ready 60
+wait 8
+measure dia270 30
+shot dia270

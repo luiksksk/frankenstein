@@ -1,0 +1,23 @@
+go dia -652.87 -182.82 2.39 0
+clock 12:00
+weather am_sunny
+empty on
+player hide
+camera -652.87 -182.82 5.5 -4 90
+wait 5
+freeze on
+ready 120
+wait 10
+measure dia 40
+shot dia
+freeze off
+camera off
+go noite -668.0 125.0 3.0 0
+clock 21:00
+camera -668.0 125.0 5.5 -4 180
+wait 5
+freeze on
+ready 120
+wait 10
+measure noite 40
+shot noite

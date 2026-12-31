@@ -1,0 +1,9 @@
+﻿$t="$HOME\frankenstein-teste"
+function Stop-Teste { Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$t\*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
+Stop-Teste
+foreach($r in @('base-0.2.8','C1'),@('sondas','D1'),@('sondas','D2'),@('base-0.2.8','C2')){ "##### $($r[0]) $($r[1])"; powershell -NoProfile -ExecutionPolicy Bypass -File "$t\rodar.ps1" -v $r[0] -n $r[1] | Select-String 'fechou|esgotado|measure|finished|ERROR|lost' | ForEach-Object Line; Stop-Teste; Start-Sleep 12 }
+powershell -NoProfile -ExecutionPolicy Bypass -File "$t\comparar.ps1"
+Add-Type -A System.Drawing
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition 'using System;using System.Drawing;using System.Drawing.Imaging;using System.Runtime.InteropServices;public static class Dif{static byte[] L(string f){using(var a=new Bitmap(f)){var b=a.LockBits(new Rectangle(0,0,a.Width,a.Height),ImageLockMode.ReadOnly,PixelFormat.Format24bppRgb);var x=new byte[b.Stride*a.Height];Marshal.Copy(b.Scan0,x,0,x.Length);a.UnlockBits(b);return x;}}public static string C(string p,string q){var a=L(p);var b=L(q);long s=0;int m=0;long g=0;for(int i=1920*3*60;i<a.Length;i++){int d=Math.Abs(a[i]-b[i]);s+=d;if(d>m)m=d;if(d>16)g++;}double n=a.Length-1920*3*60;return string.Format("diferenca media {0:F3} de 255, maior {1}, valores com mais de 16: {2:F3} %",s/n,m,100.0*g/n);}}'
+$a="$t\base-0.2.8"; $b="$t\sondas"
+foreach($c in 'dia90','dia270'){ "$c 0.2.8 A1 x 0.2.8 A2 : $([Dif]::C("$a\fotos-C1\$c.png","$a\fotos-C2\$c.png"))"; "$c nova  B1 x nova  B2 : $([Dif]::C("$b\fotos-D1\$c.png","$b\fotos-D2\$c.png"))"; "$c 0.2.8 A1 x nova  B1 : $([Dif]::C("$a\fotos-C1\$c.png","$b\fotos-D1\$c.png"))"; "$c 0.2.8 A2 x nova  B2 : $([Dif]::C("$a\fotos-C2\$c.png","$b\fotos-D2\$c.png"))" }

@@ -9,6 +9,7 @@ Roteiros usados para medir o Frankenstein com a mesma cena, a mesma câmera e o 
 
 ## Arquivos
 - `compilar-medir.ps1`: compila o motor e o iniciador, sem alterar a versão instalada.
+- `testar.ps1` e `testar-desenho.ps1`: rodam os testes na placa, sem abrir o jogo. Usam o Direct3D da pasta de peças, para Windows 10 antigo, e o `dxc` do Windows SDK 10.0.22621.
 - `medir.cmd`: abre o jogo com a cena e as variáveis de medição. Lê `extra.cmd`, se existir. Precisa de `SUSPECT_NATIVE_GAME_DIR`.
 - `rodar.ps1 -v <pasta> -n <nome>`: uma rodada; espera o jogo fechar e guarda as fotos.
 - `rodada*.ps1`: várias rodadas seguidas. `rodada-fsr.ps1` compara os ampliadores.

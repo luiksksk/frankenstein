@@ -630,12 +630,19 @@ extern "system" fn run_phases(list: usize, b: usize, c: usize, d: usize) -> u64 
     });
     // SAFETY: the address the detour stored, of the function's moved start.
     let original: extern "system" fn(usize, usize, usize, usize) -> u64 = unsafe { std::mem::transmute(RUN_PHASES.load(Ordering::Acquire)) };
+    // SAFETY: the list this function was given, before anything of it is under way.
+    unsafe { super::lighting_split::cut(list) };
     super::phases::run_begins();
     let result = original(list, b, c, d);
     super::phases::run_ends();
     // (No recording thread is left waiting to be woken: `order.rs`.)
     super::wakes::run_ended();
     result
+}
+
+/// Whether [`run_phases`] is in its place.
+pub(super) fn phases_hooked() -> bool {
+    RUN_PHASES.load(Ordering::Acquire) != 0
 }
 
 /// The function of `reset` as it was.

@@ -14,8 +14,9 @@ foreach($c in $cenas){ $t=Read-Tempos $log $c; $sep=if($separado){ Read-Tempos $
  "${c}: $tot chamadas, $ind indiretas, $vaz vazias, $($t.Count) programas com tempo" }
 $pub="$HOME\frankenstein\native\crates"; $nota=@{}
 foreach($f in 'suspect-pc\src\render\joined.rs','suspect-pc\src\render\shorter\list.rs','suspect-pc\src\render\estimate.rs','suspect-pc\src\render\renewed.rs','suspect-pc\src\render\light.rs','suspect-pc\src\render\pipelines.rs','suspect-pack\src\loops.rs'){ if(Test-Path "$pub\$f"){ foreach($q in [IO.File]::ReadLines("$pub\$f")){ foreach($m in [regex]::Matches($q,'0x([0-9a-f]{4})_([0-9a-f]{4})_([0-9a-f]{4})_([0-9a-f]{4})')){ $h=-join $m.Groups[1..4].Value; $n=[IO.Path]::GetFileName($f); $p=[regex]::Match($q,'Role::(\w+)'); if($p.Success){ $n+=":$($p.Groups[1].Value)" }; $nota[$h]=(@(@($nota[$h])+$n) | Where-Object { $_ } | Select-Object -Unique) } } } }
-$lin=foreach($h in $todos.Keys){ $o=[ordered]@{shader=$h}; foreach($c in $cenas){ $d=$todos[$h][$c]; foreach($k in 'ordem','ch','ind','vaz','gr','ms','sep'){ $o["${c}_$k"]=if($d){ $d.$k } } }; $o.nota=@($nota[$h]) -join ' '; [pscustomobject]$o }
-$ch=if($separado){'sep'}else{'ms'}; $lin=$lin | Sort-Object { ($_."$($cenas[0])_$ch"+$_."$($cenas[1])_$ch") } -Descending
+$lin=foreach($h in $todos.Keys){ $o=[ordered]@{shader=$h}; foreach($c in $cenas){ $d=$todos[$h][$c]; foreach($k in 'ordem','ch','ind','vaz','gr','ms','sep'){ $z=""; if($d -and $null -ne $d.$k){ $z=$d.$k }; $o["${c}_$k"]=$z } }; $o.nota=@($nota[$h]) -join ' '; [pscustomobject]$o }
+$ch=if($separado){'sep'}else{'ms'}; $lin=$lin | Sort-Object { $s=0.0; foreach($c in $cenas){ $v=$_."${c}_$ch"; if($v -is [double]){ $s+=$v } }; $s } -Descending
 $cab='shader,'+(($cenas | ForEach-Object { "${_}_ordem,${_}_chamadas,${_}_indiretas,${_}_vazias,${_}_grupos,${_}_ms_corrido,${_}_ms_separado" }) -join ',')+',citado_em'
 $csv=$lin | ForEach-Object { ($_.PSObject.Properties.Value | ForEach-Object { if($_ -is [double]){ $_.ToString('0.####',$ci) }else{ "$_" } }) -join ',' }
+$nc=($cab -split ',').Count; $mal=@($csv | Where-Object { ($_ -split ',').Count -ne $nc }).Count; if($mal){ throw "$mal linhas com colunas a mais ou a menos" }
 [IO.File]::WriteAllLines("$saida\shaders.csv",@($cab)+$csv,$u); "$(@($lin).Count) shaders em $saida\shaders.csv"

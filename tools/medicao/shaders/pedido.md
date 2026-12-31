@@ -1,5 +1,7 @@
 # Pedido de análise: shaders de computação do Frankenstein
 
+> **AINDA NÃO ENVIAR.** Falta uma medição: cerca de 190 chamadas por quadro estão sem tempo próprio, e o último shader medido de cada lista grande leva o tempo delas.
+
 Você vai analisar o custo dos shaders de computação de um jogo que roda em um motor D3D12 escrito em Rust. O código do motor é público: https://github.com/luiksksk/frankenstein (branch `main`, pasta `native/crates/suspect-pc/src/render`).
 
 ## Situação

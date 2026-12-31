@@ -62,8 +62,9 @@ pub(super) const STEPS: [Step; 1] = [
     // for AMD's and Intel's cards, in most of theirs; for all, the light grid by the view's true size and the counts, branches and rounds of thirty more. 5 for every
     // card but NVIDIA's: the card divides whole numbers itself, as on NVIDIA's; the console's sequence had the light around black on walls and floors in
     // the shade; and on AMD's no operation is `fast` any more. 6: the pixel programs that discard at the loops' limit alone test the depth first; for NVIDIA's
-    // cards only those are made again.)
-    Step { file: "render.pack", tag: b"HUSTLER2", version: 6, nvidia: 6, amd: 8, label: "native.step.programs", room: 2 << 30, make: Some(super::programs::make), needed: true },
+    // cards only those are made again. 7, and 9 for AMD's: the program that places the light probes asks its eight cells in a loop (`by_hash/code.rs`,
+    // "Light probes").)
+    Step { file: "render.pack", tag: b"HUSTLER2", version: 7, nvidia: 7, amd: 9, label: "native.step.programs", room: 2 << 30, make: Some(super::programs::make), needed: true },
 ];
 
 /// The files of a start on this kind of card: [`STEPS`], and on NVIDIA's cards with mesh shaders the forms of some programs that such a card is quicker

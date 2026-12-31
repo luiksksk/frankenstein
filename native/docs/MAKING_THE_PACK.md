@@ -175,6 +175,14 @@ run the clean-up that the pack's programs get (`emit::set_lean`). Which of its s
 So the pack has these programs twice: as they are, and as form 3 without that clean-up (`emit::without_lean`), with the same bindings. The renderer takes the second when the driver
 refuses the first (PC_RENDER.md, "When the driver's compiler crashes").
 
+## Eight cells in a loop (version 9 for AMD's cards, 7 for the others)
+
+The program that places the light probes (`39f0e9aeb156a61c`) asks in two places whether one of the eight cells about a point is free. The title's
+compiler wrote that out for every way it can go: 320 of the program's 326 KiB. AMD's compiler runs out of registers over it, and the whole program works
+out of memory. Darner measured 2.7 to 3.0 ms a frame on an RX 6600 before, and under 0.1 after; not measured here. The converter puts a loop of 77
+instructions in either place (`by_hash/code.rs`, "Light probes"), with the same answer; a test walks through it for every way the eight can lie and
+be used (`crates/suspect-shader/tests/light_probes.rs`).
+
 ## What was measured (2026-12-23, for `nvidia-32`)
 
 From the game's files alone: 25,985 different containers, of which 25,728 are programs the renderer can have.

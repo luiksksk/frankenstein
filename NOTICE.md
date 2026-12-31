@@ -40,6 +40,7 @@
 > - Cards with up to 5 GiB for the game have textures beside them where they do not fit (`render/limit.rs`).
 > - From Darner: each picture has a guide of its own for the light under skin (Zenka, `badc874`). From Mandy: a short view that a dispatch reads ends where the engine says (OreoFR, `98f9622`).
 > - From Darner (`ff37fe3a`): six places of the game's own code that could end it are mended when it starts, each only where its bytes are the ones known (`engine/requests.rs`, `uploads.rs`, `object_room.rs`, `job_room.rs`, `event_room.rs`, `shared_shader.rs`); loops in compute programs leave by their own end at the limit (`1ac29631`, after cool_fox's larp `6becc5fc2` and `ggwp`; `crates/suspect-shader/src/emit/leave.rs`).
+> - From Darner (GPL-3.0-or-later): the program that places the light probes asks its eight cells in a loop (Avngr001, `336f2a70`; `crates/suspect-shader/src/emit/by_hash/code.rs`, `crates/suspect-shader/tests/light_probes.rs`).
 > - From Mandy: a stop left in the game's code for a missing file is passed over (`5e5273216`; `engine/asset_stop.rs`), and points that are no number do not reach the upscaler (`88e291ddb`; `render/clean.rs`).
 > - A save is found in a zip or a folder however many folders stand around it (`native/crates/suspect-pc/src/player/save_share.rs`).
 > - From Tequila-FPS (`git.gtahub.st/Skalle-Per/Tequila-FPS`, GPL-3.0-or-later): only the game's own threads are looked at (mayathaim-hue, `017c906`).

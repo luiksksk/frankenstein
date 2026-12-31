@@ -1724,9 +1724,10 @@ pub(crate) mod tests {
 
     /// A program of the finished programs' registers, compiled here.
     pub(crate) fn compiled(profile: &str, source: &str) -> Option<Vec<u8>> {
-        const DXC: &str = r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe";
-        if !Path::new(DXC).exists() {
-            eprintln!("skipped: no dxc at {DXC}");
+        // (`SUSPECT_NATIVE_TEST_DXC=<dxc.exe>`: another place, for a PC with another SDK.)
+        let dxc = std::env::var("SUSPECT_NATIVE_TEST_DXC").unwrap_or_else(|_| r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe".to_owned());
+        if !Path::new(&dxc).exists() {
+            eprintln!("skipped: no dxc at {dxc}");
             return None;
         }
         static N: AtomicU64 = AtomicU64::new(0);
@@ -1735,7 +1736,7 @@ pub(crate) mod tests {
         let name = format!("{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed));
         let (hlsl, dxil) = (dir.join(format!("{name}.hlsl")), dir.join(format!("{name}.dxil")));
         std::fs::write(&hlsl, source).unwrap();
-        let run = std::process::Command::new(DXC).args(["-T", profile, "-E", "main", "-Fo"]).arg(&dxil).arg(&hlsl).output().unwrap();
+        let run = std::process::Command::new(&dxc).args(["-T", profile, "-E", "main", "-Fo"]).arg(&dxil).arg(&hlsl).output().unwrap();
         assert!(run.status.success(), "dxc: {}", String::from_utf8_lossy(&run.stderr));
         let code = std::fs::read(&dxil).unwrap();
         let _ = (std::fs::remove_file(hlsl), std::fs::remove_file(dxil));

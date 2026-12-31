@@ -1,5 +1,6 @@
 //! The card's time of our lists, by what they do (`SUSPECT_NATIVE_PC_RENDER_TIMES`: 1 by programs of dispatches and by targets of draws, 2 by programs of
 //! draws too; without it there is no clock, and nothing of it is done). `SUSPECT_NATIVE_PC_RENDER_TIMES_NAMED=<n>`: so many kinds are named.
+//! 3 ([`APART`]) is as 1, but a dispatch of another program waits for all before it: each has its own time, and the frame takes longer.
 //!
 //! A list takes a timestamp of the card's wherever the kind of its work changes, and one at its end. When the card is through with it
 //! ([`super::submit`] knows), the time between two of them is added to what the work was. Nothing waits for a timestamp. Work of two kinds that
@@ -19,6 +20,9 @@ const MARKS: usize = 512;
 const LISTS: usize = 2048;
 /// Kinds a report names, on the graphics queue and on the compute queue.
 const NAMED: [usize; 2] = [36, 14];
+
+/// The way in which programs of dispatches do not run beside each other, so that the time of each is its own. The frame is slower for it.
+pub(crate) const APART: u32 = 3;
 
 /// The end of a list: what goes back to its layout between lists.
 pub(crate) const HOME: u64 = 1;

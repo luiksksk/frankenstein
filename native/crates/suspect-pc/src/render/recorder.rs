@@ -792,6 +792,15 @@ impl Recorder {
         }
     }
 
+    /// With the clock's third way ([`clock::APART`]) a dispatch of another program waits until the card is through with all before it, so that its time is
+    /// its own: without that, programs that run beside each other count for the last of them.
+    #[inline]
+    fn apart(&self, list: &ID3D12GraphicsCommandList7, kind: u64) {
+        if clock::wanted() == clock::APART && self.open.as_ref().is_some_and(|open| open.marks.last() != Some(&kind)) {
+            super::rays::barrier(list);
+        }
+    }
+
     /// Says of what comes next what it is, for when the card stops at it ([`crash`]).
     #[inline]
     pub(super) fn crumb(&mut self, name: impl Fn() -> String) {
@@ -1393,6 +1402,7 @@ impl Recorder {
             let list = self.list();
             if clock::running().is_some() || crash::on() {
                 let names = self.program.as_ref().map(|(_, p)| p.names()).unwrap_or_default();
+                self.apart(&list, object as u64);
                 self.mark(object as u64, || names.clone());
             }
             if !self.arguments(&list, pipe, made, 0) {
@@ -1507,7 +1517,7 @@ impl Recorder {
             && let Some(open) = &mut self.open
         {
             let mut kind = DefaultHasher::new();
-            let by_program = clock::wanted() > 1;
+            let by_program = clock::wanted() == 2;
             (self.targets_of, by_program.then_some(self.object)).hash(&mut kind);
             let (bound, program) = (&self.bound, &self.program);
             clock.mark(open, kind.finish() | 1 << 63, || {

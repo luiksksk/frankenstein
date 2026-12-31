@@ -14,8 +14,9 @@ use super::recorder::Open;
 use crate::d3d::err;
 
 /// Timestamps of a list at most: what comes behind the last but one counts for the kind before. (With 64, long lists of dispatches gave their second half
-/// to one program, and the structures for rays had no line.)
-const MARKS: usize = 512;
+/// to one program, and the structures for rays had no line. With 512, 190 of a street's 1,750 dispatches still counted for whichever came last: such a
+/// list changes its work more than 700 times.) A report says how many lists had no room.
+const MARKS: usize = 2048;
 /// Lists that have some, by their number.
 const LISTS: usize = 2048;
 /// Kinds a report names, on the graphics queue and on the compute queue.
@@ -51,6 +52,8 @@ struct Sums {
     kinds: HashMap<(usize, u64), (u64, u64)>,
     /// Lists beyond [`LISTS`].
     without: u64,
+    /// Lists with more changes of work than [`MARKS`] has room for.
+    full: u64,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -122,6 +125,7 @@ impl Clock {
         }
         // SAFETY: the answers of this list, which the card has written: its list is through, and is not used again before this call is.
         let at = unsafe { std::slice::from_raw_parts((self.seen as *const u64).add(number * MARKS), marks.len() + 1) };
+        s.full += u64::from(marks.len() >= MARKS - 1);
         for (i, &kind) in marks.iter().enumerate() {
             let k = s.kinds.entry((queue, kind)).or_default();
             k.0 += at[i + 1].saturating_sub(at[i]);
@@ -147,7 +151,7 @@ impl Clock {
         let names = lock(&self.names);
         let frames = s.frames.max(1) as f64;
         let ms = |ticks: u64| ticks as f64 / self.rate / frames;
-        let mut text = format!("the card's time per frame over {} frames ({} lists had no clock):", s.frames, s.without);
+        let mut text = format!("the card's time per frame over {} frames ({} lists had no clock, {} no room for all their work):", s.frames, s.without, s.full);
         for (n, q) in s.queues.iter().enumerate() {
             let mut kinds: Vec<(u64, u64, u64)> = s.kinds.iter().filter(|((of, _), _)| *of == n).map(|((_, k), (t, c))| (*t, *c, *k)).collect();
             kinds.sort_by_key(|k| std::cmp::Reverse(k.0));
@@ -239,6 +243,9 @@ mod tests {
             clock.landed(0, number, &marks);
         }
         clock.landed(1, LISTS, &[11]);
+        assert_eq!(lock(&clock.sums).full, 0);
+        clock.landed(1, 9, &[13; MARKS - 1]);
+        assert_eq!(std::mem::take(&mut lock(&clock.sums).full), 1);
         (0..2).for_each(|_| clock.frame());
         {
             let s = lock(&clock.sums);

@@ -1115,7 +1115,7 @@ impl Shader {
                 .filter(|(_, o)| super::bitcode::strict_kind(u32::from(o.kind)))
                 .map(|(id, _)| id as u32);
             self.m.set_strict_outputs(strict.collect());
-            if !super::lean() && super::class_cone() {
+            if !super::tidy() && super::class_cone() {
                 self.m.relax_products();
             }
         }
@@ -1128,10 +1128,10 @@ impl Shader {
             let wave32 = self.threads.is_some() && self.mesh.is_none() && self.wave_size == Some(32);
             self.m.set_no_helper_lanes(!self.pixel);
             self.m.optimise_for(passes, wave32, super::host_amd());
-            if super::lean() {
+            if super::tidy() {
                 self.m.optimise_lean(u32::MAX, self.threads.is_some() && self.mesh.is_none());
             }
-            if super::lean() || super::host_divides() {
+            if super::tidy() || super::host_divides() {
                 self.m.lean_divide();
             }
             if !super::lean() {
@@ -1141,10 +1141,14 @@ impl Shader {
                 // (Where a division is still spelled out.)
                 self.m.nearer_reciprocals();
             }
-            if super::lean() && passes & super::bitcode::opt::NARROW != 0 {
+            if super::tidy() && passes & super::bitcode::opt::NARROW != 0 {
                 self.m.drop_idle_wraps();
                 self.m.share_address_bounds();
                 self.m.lean_wraps_as_max();
+            }
+            // (The clean-up leaves new negations on branches, and AMD's driver can take the wrong side of one.)
+            if super::tidy() && super::host_amd() {
+                self.m.branches_behind_the_clean_up();
             }
             if super::lean() && !self.flat {
                 self.weave_mesh(passes);

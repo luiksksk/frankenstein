@@ -360,6 +360,20 @@ pub fn lean() -> bool {
     LEAN.load(std::sync::atomic::Ordering::Relaxed) && !PLAIN.get()
 }
 
+static TIDY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// For the programs of the native renderer's pack on an AMD card, in this process: the clean-up stage of [`set_lean`] and no more of it. What else
+/// that gives up or writes otherwise (the bounds of slots in the heap, programs of ours, mesh programs' groups, the early depth test) stays.
+/// (Darner's, by Avngr001; NOTICE.md.)
+pub fn set_tidy(on: bool) {
+    TIDY.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether a program goes through the clean-up stage: [`set_tidy`] or [`lean`].
+pub(crate) fn tidy() -> bool {
+    lean() || TIDY.load(std::sync::atomic::Ordering::Relaxed) && !PLAIN.get()
+}
+
 static HOST_DIVIDES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// For the programs of the native renderer's pack, in this process: whole numbers are divided by the host itself, in place of the console's

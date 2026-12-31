@@ -1,4 +1,4 @@
-//! `make-pack <the game's folder, or a created-shaders.bin> <render.pack> [--check] [--against <a ready pack>] [--threads n] [--amd | --rdna2 | --rdna3 | --rdna1 | --vega | --polaris | --intel | --other] [--raw | --packed | --woven] [--before <a pack>]`: makes the pack from
+//! `make-pack <the game's folder, or a created-shaders.bin> <render.pack> [--check] [--against <a ready pack>] [--threads n] [--amd | --rdna2 | --rdna3 | --rdna1 | --vega | --polaris | --intel | --other] [--cleaned] [--raw | --packed | --woven] [--before <a pack>]`: makes the pack from
 //! the game's files or collected containers. `--raw` makes the raw forms alone, for Ray Reconstruction (`render.raw.pack`), `--packed` the forms with
 //! 16-bit values two to a dword (`render.packed.pack`), `--woven` some mesh programs with several lanes in a thread (`render.woven.pack`). `--check` has each program looked at by Microsoft's validator (of the Windows SDK), `--against` says what a
 //! ready pack has and ours has not (it is only looked at for its list).
@@ -47,7 +47,7 @@ fn validator() -> Option<PathBuf> {
 fn run() -> Result<(), String> {
     let (mut files, mut check, mut against, mut threads) = (Vec::new(), false, None, std::thread::available_parallelism().map_or(4, |n| n.get()));
     let (mut raw, mut packed, mut woven, mut before, mut few) = (false, false, false, None, 1usize);
-    let mut card = Card { nvidia: true, amd: false, rdna2: false, rdna3: false, intel: false, lanes: 32, rays: true, mesh: true, wide: false, barycentrics: true, ordered: true };
+    let mut card = Card { nvidia: true, amd: false, rdna2: false, rdna3: false, cleaned: false, intel: false, lanes: 32, rays: true, mesh: true, wide: false, barycentrics: true, ordered: true };
     let mut arguments = std::env::args().skip(1);
     while let Some(a) = arguments.next() {
         match a.as_str() {
@@ -64,6 +64,8 @@ fn run() -> Result<(), String> {
             "--rdna3" => card = Card { nvidia: false, amd: true, rdna3: true, lanes: 64, ..card },
             "--intel" => card = Card { nvidia: false, amd: false, intel: true, lanes: 32, ..card },
             "--other" => card = Card { nvidia: false, amd: false, lanes: 32, ..card },
+            // (Behind the kind of an AMD card.)
+            "--cleaned" => card.cleaned = true,
             "--no-rays" => card.rays = false,
             "--no-mesh" => card.mesh = false,
             // (RX 5000; Vega; RX 400 and 500.)
@@ -75,7 +77,7 @@ fn run() -> Result<(), String> {
             _ => files.push(a),
         }
     }
-    let [from, to] = &files[..] else { return Err("make-pack <created-shaders.bin> <render.pack> [--check] [--against <pack>] [--threads n] [--amd | --rdna2 | --rdna3 | --rdna1 | --vega | --polaris | --intel | --other] [--no-rays] [--raw | --packed | --woven]".to_owned()) };
+    let [from, to] = &files[..] else { return Err("make-pack <created-shaders.bin> <render.pack> [--check] [--against <pack>] [--threads n] [--amd | --rdna2 | --rdna3 | --rdna1 | --vega | --polaris | --intel | --other] [--cleaned] [--no-rays] [--raw | --packed | --woven]".to_owned()) };
     let of = |e: std::io::Error| format!("{from}: {e}");
     let containers = if std::path::Path::new(from).is_dir() {
         if raw { of_game_raw(from.as_ref(), threads) } else if woven { of_game_woven(from.as_ref(), threads) } else { of_game(from.as_ref(), threads) }.map_err(of)?

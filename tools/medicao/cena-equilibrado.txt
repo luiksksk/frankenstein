@@ -1,0 +1,128 @@
+# Qualidade contra Equilibrado na mesma abertura (parado e em movimento) e o peso das chamadas de desenho com nada dentro.
+set upscaler fsr
+set upscaler_mode quality
+go dia -652.87 -182.82 2.39 0
+clock 12:00
+weather am_sunny
+empty on
+player hide
+camera -652.87 -182.82 5.5 -4 90
+wait 5
+freeze on
+ready 120
+wait 10
+set upscaler_mode quality
+wait 6
+ready 60
+measure dia-quality-1 15
+set upscaler_mode balanced
+wait 6
+ready 60
+measure dia-balanced-2 15
+set upscaler_mode balanced
+wait 6
+ready 60
+measure dia-balanced-3 15
+set upscaler_mode quality
+wait 6
+ready 60
+measure dia-quality-4 15
+calls 0
+wait 4
+measure dia-calls0-1 15
+calls 1
+wait 4
+measure dia-calls1-2 15
+calls 3
+wait 4
+measure dia-calls3-3 15
+calls 0
+wait 4
+measure dia-calls0-4 15
+set upscaler_mode native
+camera -652.87 -182.82 5.5 -4 90
+wait 6
+ready 60
+film dia-native 240 40 -652.87/-182.82/5.5/-4/90 -652.87/-174.82/5.5/-4/30
+set upscaler_mode quality
+camera -652.87 -182.82 5.5 -4 90
+wait 6
+ready 60
+film dia-quality 240 40 -652.87/-182.82/5.5/-4/90 -652.87/-174.82/5.5/-4/30
+set upscaler_mode balanced
+camera -652.87 -182.82 5.5 -4 90
+wait 6
+ready 60
+film dia-balanced 240 40 -652.87/-182.82/5.5/-4/90 -652.87/-174.82/5.5/-4/30
+set upscaler_mode quality
+freeze off
+camera off
+go noite -668.0 125.0 3.0 0
+clock 21:00
+camera -668.0 125.0 5.5 -4 180
+wait 5
+freeze on
+ready 120
+wait 10
+set upscaler_mode quality
+wait 6
+ready 60
+measure noite-quality-1 15
+set upscaler_mode balanced
+wait 6
+ready 60
+measure noite-balanced-2 15
+set upscaler_mode balanced
+wait 6
+ready 60
+measure noite-balanced-3 15
+set upscaler_mode quality
+wait 6
+ready 60
+measure noite-quality-4 15
+calls 0
+wait 4
+measure noite-calls0-1 15
+calls 1
+wait 4
+measure noite-calls1-2 15
+calls 3
+wait 4
+measure noite-calls3-3 15
+calls 0
+wait 4
+measure noite-calls0-4 15
+set upscaler_mode native
+camera -668.0 125.0 5.5 -4 180
+wait 6
+ready 60
+film noite-native 240 40 -668.0/125.0/5.5/-4/180 -667.5/113.0/5.5/-4/150
+set upscaler_mode quality
+camera -668.0 125.0 5.5 -4 180
+wait 6
+ready 60
+film noite-quality 240 40 -668.0/125.0/5.5/-4/180 -667.5/113.0/5.5/-4/150
+set upscaler_mode balanced
+camera -668.0 125.0 5.5 -4 180
+wait 6
+ready 60
+film noite-balanced 240 40 -668.0/125.0/5.5/-4/180 -667.5/113.0/5.5/-4/150
+set upscaler_mode quality
+freeze off
+camera off
+go rua -652.87 -182.82 2.39 0
+clock 12:00
+empty off
+camera -652.87 -182.82 5.5 -4 90
+ready 120
+wait 20
+set upscaler_mode quality
+wait 6
+ready 60
+measure rua-quality 20
+film rua-quality 60 10 -652.87/-182.82/5.5/-4/90 -652.87/-182.82/5.5/-4/90
+set upscaler_mode balanced
+wait 6
+ready 60
+measure rua-balanced 20
+film rua-balanced 60 10 -652.87/-182.82/5.5/-4/90 -652.87/-182.82/5.5/-4/90

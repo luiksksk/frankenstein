@@ -211,6 +211,11 @@ pub fn arrays_told(path: &std::path::Path) -> std::io::Result<()> {
     std::fs::write(name, handles::arrays().join("\n"))
 }
 
+/// So many calls of nothing behind each mesh draw ([`recorder::calls_again`]).
+pub(crate) fn calls_again(n: u32) {
+    recorder::calls_again(n);
+}
+
 /// How many of the engine's pipelines are asked for and not made yet.
 pub fn pipelines_waiting() -> u64 {
     hooks::pipelines_waiting()

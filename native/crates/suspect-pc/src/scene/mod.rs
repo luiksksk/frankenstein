@@ -71,6 +71,9 @@ enum Step {
     Measure(String, u128),
     /// The player is moved along a way, so many metres a second, and its frames are counted.
     Slide(Slide),
+    Film(Film),
+    /// So many calls with nothing to draw behind each mesh draw whose numbers the card reads: what those calls cost in a frame.
+    Calls(u32),
     /// The benchmark goes on by what it measured. (No word of a scene's file.)
     Decide,
     /// The benchmark says how far it is. (Neither.)
@@ -117,6 +120,36 @@ impl Slide {
             last = (b, heading);
         }
         last
+    }
+}
+
+/// The scene's camera goes from one pose to another by the same part in every frame, however long a frame takes: two builds or settings are seen at
+/// the same places, while the picture moves.
+#[derive(Debug, Clone, PartialEq)]
+struct Film {
+    name: String,
+    frames: u32,
+    /// A picture every so many frames; 0: none.
+    every: u32,
+    from: Pose,
+    to: Pose,
+}
+
+impl Film {
+    fn at(&self, frame: u32) -> Pose {
+        let part = frame.min(self.frames) as f32 / self.frames as f32;
+        let mix = |a: f32, b: f32| a + (b - a) * part;
+        Pose {
+            at: [0, 1, 2].map(|i| mix(self.from.at[i], self.to.at[i])),
+            pitch: mix(self.from.pitch, self.to.pitch),
+            heading: mix(self.from.heading, self.to.heading),
+            fov: mix(self.from.fov, self.to.fov),
+        }
+    }
+
+    /// Whether a picture is asked for in that frame. (Not in the first ones: nothing has moved yet.)
+    fn taken(&self, frame: u32) -> bool {
+        self.every != 0 && frame != 0 && frame < self.frames && frame.is_multiple_of(self.every)
     }
 }
 
@@ -287,6 +320,27 @@ fn step(words: &[&str]) -> Result<Step, String> {
             }
             _ => Err("`slide` takes NAME SECONDS SPEED X/Y/Z X/Y/Z...".into()),
         },
+        "film" => match rest {
+            [name, frames, every, from, to] if word_name(name) => {
+                let pose = |p: &str| match p.split('/').collect::<Vec<_>>()[..] {
+                    [x, y, z, pitch, heading] => {
+                        Ok(Pose { at: [number(x, "x")?, number(y, "y")?, number(z, "z")?], pitch: number(pitch, "pitch")?, heading: number(heading, "heading")?, fov: 50.0 })
+                    }
+                    _ => Err(format!("film: `{p}` is not X/Y/Z/PITCH/HEADING")),
+                };
+                let count = |t: &str, most: u32| t.parse::<u32>().ok().filter(|n| *n <= most).ok_or_else(|| format!("film: `{t}` is not a number up to {most}"));
+                let (frames, every) = (count(frames, 3600)?, count(every, 3600)?);
+                if frames < 2 || (every != 0 && frames / every > 60) {
+                    return Err("film: want 2 frames or more, and 60 pictures at most".into());
+                }
+                Ok(Step::Film(Film { name: (*name).into(), frames, every, from: pose(from)?, to: pose(to)? }))
+            }
+            _ => Err("`film` takes NAME FRAMES EVERY X/Y/Z/PITCH/HEADING X/Y/Z/PITCH/HEADING".into()),
+        },
+        "calls" => {
+            let n = one("NUMBER")?;
+            Ok(Step::Calls(n.parse().ok().filter(|n| *n <= 16).ok_or_else(|| format!("calls `{n}`: want 0 to 16"))?))
+        }
         "shot" => {
             let name = one("NAME")?;
             if !word_name(name) {
@@ -334,7 +388,7 @@ fn step(words: &[&str]) -> Result<Step, String> {
             [key, value @ ..] if !value.is_empty() => Ok(Step::Set((*key).into(), value.join(" "))),
             _ => Err("`set` takes KEY VALUE, as in settings.ini".into()),
         },
-        _ => Err(format!("`{verb}` is not a step: go, clock, weather, wait, ready, shot, measure, slide, camera, freeze, empty, player, key or set")),
+        _ => Err(format!("`{verb}` is not a step: go, clock, weather, wait, ready, shot, measure, slide, film, calls, camera, freeze, empty, player, key or set")),
     }
 }
 
@@ -391,6 +445,8 @@ enum Doing {
     Wait { until_ms: u128 },
     Measure { name: String, ms: u128, until_ms: u128 },
     Slide { slide: Slide, since_ms: u128, begun: bool },
+    /// The frame that comes now, and the pictures that are not written yet.
+    Film { film: Film, frame: u32, since_ms: u128, waits: Vec<PathBuf> },
     /// Until the PC renderer has every pipeline it asked for, for [`STILL_MS`] together (`since_ms`), or that long.
     Ready { until_ms: u128, since_ms: Option<u128> },
     Shot { name: String, path: PathBuf, since_ms: u128 },
@@ -541,6 +597,11 @@ impl Scene {
                         Step::Wait(ms) => self.doing = Doing::Wait { until_ms: now + ms },
                         Step::Measure(name, ms) => self.doing = Doing::Measure { name, ms, until_ms: now + ms },
                         Step::Slide(slide) => self.doing = Doing::Slide { slide, since_ms: now, begun: false },
+                        Step::Film(film) => self.doing = Doing::Film { film, frame: 0, since_ms: now, waits: Vec::new() },
+                        Step::Calls(n) => {
+                            crate::render::calls_again(n);
+                            tracing::info!("scene: {n} calls of nothing behind each mesh draw, {}", stamp(frame));
+                        }
                         Step::Decide => match self.bench.as_mut().map_or(Ok(Vec::new()), bench::Bench::decide) {
                             Ok(more) => self.steps.extend(more),
                             Err(why) => return Some(End::Lost(why)),
@@ -632,6 +693,52 @@ impl Scene {
                     let times = latest(&crate::render::frames::last_minute(), slide.ms as f32);
                     let long: f32 = times.iter().sum();
                     tracing::info!("scene: slide {}: {} frames in {long:.0} ms, {:.1} a second, {}; to {at:.0?}, {}", slide.name, times.len(), 1000.0 * times.len() as f32 / long.max(1.0), evenness(&times), stamp(frame));
+                    self.doing = Doing::Next;
+                }
+                Doing::Film { film, frame: nth, since_ms, waits } => {
+                    if *nth <= film.frames {
+                        self.hold.set_camera(Some(film.at(*nth)));
+                        if film.taken(*nth) {
+                            let path = self.shots.join(format!("{}-{nth:03}.png", film.name));
+                            self.pictures.ask(&path);
+                            waits.push(path);
+                        }
+                        *nth += 1;
+                        if *nth > film.frames {
+                            let ms = (self.ms)().saturating_sub(*since_ms);
+                            let times = latest(&crate::render::frames::last_minute(), ms as f32);
+                            let long: f32 = times.iter().sum();
+                            tracing::info!(
+                                "scene: film {}: {} ticks, {} frames in {long:.0} ms, {:.1} a second, {}, {}",
+                                film.name,
+                                film.frames,
+                                times.len(),
+                                1000.0 * times.len() as f32 / long.max(1.0),
+                                evenness(&times),
+                                stamp(frame)
+                            );
+                            *since_ms = (self.ms)();
+                        }
+                        return None;
+                    }
+                    let mut lost = None;
+                    waits.retain(|path| match self.pictures.answer(path) {
+                        None => true,
+                        Some(Ok(())) => false,
+                        Some(Err(why)) => {
+                            lost = Some(why);
+                            false
+                        }
+                    });
+                    if let Some(why) = lost {
+                        return Some(End::Lost(format!("film {}: {why}", film.name)));
+                    }
+                    if !waits.is_empty() {
+                        if (self.ms)().saturating_sub(*since_ms) >= SHOT_MOST_MS {
+                            return Some(End::Lost(format!("film {}: {} pictures not written", film.name, waits.len())));
+                        }
+                        return None;
+                    }
                     self.doing = Doing::Next;
                 }
                 Doing::Ready { until_ms, since_ms } => {
@@ -807,6 +914,18 @@ mod tests {
         assert_eq!(s.at(15.0), ([-5.0, 10.0, 2.0], 90.0));
         assert_eq!(s.at(99.0), ([-10.0, 10.0, 3.0], 90.0));
         assert!(evenness(&[10.0; 99].into_iter().chain([110.0]).collect::<Vec<_>>()).contains("worst 110.0, 1 % low 9.1 fps, 1 over 40 ms"));
+    }
+
+    #[test]
+    fn a_film_goes_by_frames_and_says_which_are_pictures() {
+        let Ok(Step::Film(f)) = step(&["film", "a", "10", "4", "0/0/1/0/90", "10/-20/3/-4/180"]) else { panic!() };
+        assert_eq!((f.at(0).at, f.at(0).heading), ([0.0, 0.0, 1.0], 90.0));
+        assert_eq!((f.at(5).at, f.at(5).pitch, f.at(5).heading), ([5.0, -10.0, 2.0], -2.0, 135.0));
+        assert_eq!(f.at(99), f.at(10));
+        assert_eq!((0..=10).filter(|n| f.taken(*n)).collect::<Vec<_>>(), [4, 8]);
+        assert!(step(&["film", "a", "10", "4", "0/0/1", "10/-20/3/-4/180"]).is_err());
+        assert!(step(&["film", "a", "1000", "1", "0/0/1/0/90", "10/-20/3/-4/180"]).is_err());
+        assert_eq!((step(&["calls", "2"]), step(&["calls", "17"]).is_err()), (Ok(Step::Calls(2)), true));
     }
 
     use std::cell::Cell;
@@ -1169,7 +1288,7 @@ mod tests {
             ("freeze pause", 1),
             ("player", 1),
             ("key", 1),
-            ("key f1", 1),
+            ("key f4", 1),
             ("key up 0", 1),
             ("key up 2 3", 1),
             ("set taa", 1),

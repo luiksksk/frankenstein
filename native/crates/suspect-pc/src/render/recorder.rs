@@ -14,8 +14,8 @@
 //! other views made for one draw.
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use windows::Win32::Foundation::RECT;
@@ -55,6 +55,17 @@ use crate::title::get;
 const PIECE: u64 = 64 << 10;
 /// Zeros that stand for constants and raw bytes nobody bound.
 const NOTHING: u64 = 1 << 20;
+/// Calls with nothing to draw recorded behind every mesh draw whose numbers the card reads. Only a test scene asks for any (its `calls`).
+static AGAIN: AtomicU32 = AtomicU32::new(0);
+/// Bytes of zeros those calls read their numbers from, and how far apart they do.
+const ZEROS: u64 = 64 << 10;
+const ZERO_STEP: u64 = 64;
+
+/// So many calls of nothing behind each mesh draw, from the next one recorded on.
+pub(crate) fn calls_again(n: u32) {
+    AGAIN.store(n, Relaxed);
+}
+
 /// No slot, no place, no value.
 const NONE: u32 = u32::MAX;
 /// Bytes that are written down of what a program that is looked at reads.
@@ -165,6 +176,8 @@ pub(crate) struct Renderer {
     /// Indirect arguments: draws, indexed draws, dispatches, mesh draws.
     signatures: [ID3D12CommandSignature; 4],
     nothing: Mapped,
+    /// Zeros in the card's memory, for [`calls_again`].
+    zeros: OnceLock<Option<ID3D12Resource>>,
     /// For what mesh programs hand on, where the card has no mesh shaders.
     flat: Option<flat::Room>,
     pub(crate) kept: Kept,
@@ -293,6 +306,7 @@ impl Renderer {
             ],
             pieces: Blocks::new((views.tables.bytes - WORDS) / PIECE),
             nothing: Mapped::new(device, NOTHING)?,
+            zeros: OnceLock::new(),
             flat: if flat { Some(flat::Room::new(device)?) } else { None },
             kept: Kept::new(space.clone()),
             rays: Rays::new(device, space.mapper())?,
@@ -1552,6 +1566,18 @@ impl Recorder {
         // SAFETY: a live buffer, a signature of ours; the caller's list.
         unsafe { list.ExecuteIndirect(&r.signatures[kind], 1, buffer, at, None, 0) };
         self.tally.indirect += 1;
+        let again = AGAIN.load(Relaxed);
+        if again != 0
+            && kind == 3
+            && r.flat.is_none()
+            && let Some(zeros) = r.zeros.get_or_init(|| super::sheet::buffer(&r.device, ZEROS, D3D12_HEAP_TYPE_DEFAULT).inspect_err(|e| tracing::warn!("calls of nothing: {e}")).ok())
+        {
+            for n in 0..u64::from(again) {
+                let at = (self.tally.indirect as u64 * u64::from(again) + n) * ZERO_STEP % ZEROS;
+                // SAFETY: as above; new memory is zeros, and nothing ever writes this.
+                unsafe { list.ExecuteIndirect(&r.signatures[kind], 1, zeros, at, None, 0) };
+            }
+        }
         true
     }
 

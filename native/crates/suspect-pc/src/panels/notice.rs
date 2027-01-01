@@ -184,7 +184,7 @@ mod tests {
             let spanish = language == "es";
             let kinds = [
                 ("logro", seen(crate::panels::f1::i18n::text("achievements.unlocked"), "Welcome to Vice City \u{b7} 20 G", STAYS)),
-                ("captura", seen(if spanish { "Captura" } else { "Screenshot" }, "Suspect 2026-12-26 21.14.07.png", STAYS)),
+                ("captura", seen(if spanish { "Captura" } else { "Screenshot" }, "Frankenstein 2026-12-26 21.14.07.png", STAYS)),
                 ("aviso", seen(if spanish { "Memoria" } else { "Memory" }, if spanish { "A Windows casi no le queda. Cierra otros programas o amplía el archivo de paginación." } else { "Windows has almost none left to give. Close other programs or make the page file larger." }, LASTS)),
                 ("tecla", seen("", if spanish { "Generación de fotogramas: activada" } else { "Frame generation: on" }, BRIEF)),
             ];

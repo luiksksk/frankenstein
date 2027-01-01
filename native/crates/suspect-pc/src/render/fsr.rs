@@ -319,7 +319,7 @@ pub(super) fn install(device: &ID3D12Device) {
             folder
         }
         Err(looked) => {
-            tracing::info!("FSR: not to be had. Looked in {looked}. `suspect-native.exe get-fsr` fetches AMD's files");
+            tracing::info!("FSR: not to be had. Looked in {looked}. `frankenstein.exe get-fsr` fetches AMD's files");
             return;
         }
     };

@@ -112,7 +112,7 @@ pub fn amd() -> Option<PathBuf> {
     suspect_core::folders::home().and_then(|h| amd_in(&h))
 }
 
-/// The folder beside `suspect-native.exe` called `name`.
+/// The folder beside `frankenstein.exe` called `name`.
 pub(crate) fn beside_exe(name: &str) -> Option<PathBuf> {
     std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(name)))
 }

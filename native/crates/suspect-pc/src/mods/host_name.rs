@@ -12,7 +12,7 @@
 //! configured file name, in the same folder; afterwards they are put back,
 //! so later uses of the program's path see the real one.
 //! Unset (the default), the name is the one of [`SUSPECTS`]: this program
-//! has a name of its own (`suspect-native.exe`), and the mods written
+//! has a name of its own (`frankenstein-game.exe`), and the mods written
 //! for Darner know only Darner's.
 //!
 //! The folder is the starting program's in any case: this program lies in
@@ -307,10 +307,10 @@ mod tests {
 
     #[test]
     fn keeps_the_folder() {
-        let full: Vec<u16> = "C:\\games\\suspect\\bin\\suspect-native.exe".encode_utf16().collect();
+        let full: Vec<u16> = "C:\\games\\suspect\\bin\\frankenstein-game.exe".encode_utf16().collect();
         let out = String::from_utf16(&with_file_name(&full, "host.exe")).unwrap();
         assert_eq!(out, "C:\\games\\suspect\\bin\\host.exe");
-        let bare: Vec<u16> = "suspect-native.exe".encode_utf16().collect();
+        let bare: Vec<u16> = "frankenstein-game.exe".encode_utf16().collect();
         assert_eq!(
             String::from_utf16(&with_file_name(&bare, "host.exe")).unwrap(),
             "host.exe"

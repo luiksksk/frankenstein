@@ -35,7 +35,7 @@ fn of_all(places: Vec<PathBuf>, name: &str) -> Option<Log> {
 /// Begins it, with what is known without asking anybody: the program, Windows, the processor, the memory. What ends this process from here on is said in it.
 pub(crate) fn begin() {
     let exe = std::env::current_exe().ok();
-    let name = exe.as_deref().and_then(|e| e.file_stem()).map_or_else(|| "suspect-native".to_owned(), |s| s.to_string_lossy().into_owned());
+    let name = exe.as_deref().and_then(|e| e.file_stem()).map_or_else(|| "frankenstein".to_owned(), |s| s.to_string_lossy().into_owned());
     let beside = exe.as_deref().and_then(|e| e.parent()).map(PathBuf::from);
     let home = suspect_core::folders::home().map(|h| h.join("logs"));
     let places = beside.into_iter().chain(home).chain([std::env::temp_dir()]).collect();

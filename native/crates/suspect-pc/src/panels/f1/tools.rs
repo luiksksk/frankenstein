@@ -82,7 +82,7 @@ pub(super) fn folder_at(cache: bool, choices: &[(String, String)]) -> usize {
     choices.iter().position(|(v, _)| v.eq_ignore_ascii_case(&picked)).unwrap_or(0)
 }
 
-/// Whether a variable set in Windows fixes the row. (`suspect-native.exe` names both folders to this program always, and marks those that are its own.)
+/// Whether a variable set in Windows fixes the row. (`frankenstein.exe` names both folders to this program always, and marks those that are its own.)
 pub(super) fn folder_fixed(cache: bool) -> bool {
     crate::panels::f1::base::core::folders::outside(folder_var(cache))
 }

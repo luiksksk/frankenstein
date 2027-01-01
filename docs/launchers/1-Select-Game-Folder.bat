@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Suspect Native - Step 1: Select Game Folder
+title Frankenstein - Step 1: Select Game Folder
 set "SUSPECT_NATIVE_ROOT=%~dp0"
 if "%SUSPECT_NATIVE_ROOT:~-1%"=="\" set "SUSPECT_NATIVE_ROOT=%SUSPECT_NATIVE_ROOT:~0,-1%"
 

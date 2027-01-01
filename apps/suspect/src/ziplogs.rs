@@ -346,12 +346,12 @@ fn add_text_file(entries: &mut Vec<(String, Vec<u8>)>, zip_name: String, path: &
 
 /// Chooses a fresh archive name without replacing an earlier diagnostic bundle.
 fn next_zip_path(out_dir: &Path, stamp: u64) -> PathBuf {
-    let first = out_dir.join(format!("suspect-native-logs-{stamp}.zip"));
+    let first = out_dir.join(format!("frankenstein-logs-{stamp}.zip"));
     if !first.exists() {
         return first;
     }
     for suffix in 1u64.. {
-        let candidate = out_dir.join(format!("suspect-native-logs-{stamp}-{suffix}.zip"));
+        let candidate = out_dir.join(format!("frankenstein-logs-{stamp}-{suffix}.zip"));
         if !candidate.exists() {
             return candidate;
         }
@@ -598,7 +598,7 @@ fn add_pipeline_notes(entries: &mut Vec<(String, Vec<u8>)>, dirs: &[PathBuf]) {
 
 /// The logs folders to take the logs from, with their names in the zip: the Darner folder's
 /// (`<home>\logs`, where every play log goes first; `home`) as `logs`, then the package's
-/// (`root`) and the one beside suspect-native.exe (`bin_dir`, where a play log goes when home's cannot
+/// (`root`) and the one beside frankenstein.exe (`bin_dir`, where a play log goes when home's cannot
 /// be made), each once.
 fn log_dirs(home: Option<&Path>, root: &Path, bin_dir: &Path) -> Vec<(PathBuf, &'static str)> {
     let mut dirs: Vec<(PathBuf, &'static str)> = Vec::new();
@@ -906,15 +906,15 @@ mod zip_path_tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let first = next_zip_path(&dir, 42);
-        assert_eq!(first.file_name().unwrap(), "suspect-native-logs-42.zip");
+        assert_eq!(first.file_name().unwrap(), "frankenstein-logs-42.zip");
         std::fs::write(&first, b"keep this archive").unwrap();
 
         let second = next_zip_path(&dir, 42);
-        assert_eq!(second.file_name().unwrap(), "suspect-native-logs-42-1.zip");
+        assert_eq!(second.file_name().unwrap(), "frankenstein-logs-42-1.zip");
         std::fs::write(&second, b"keep this archive too").unwrap();
 
         let third = next_zip_path(&dir, 42);
-        assert_eq!(third.file_name().unwrap(), "suspect-native-logs-42-2.zip");
+        assert_eq!(third.file_name().unwrap(), "frankenstein-logs-42-2.zip");
         assert_eq!(std::fs::read(&first).unwrap(), b"keep this archive");
         assert_eq!(std::fs::read(&second).unwrap(), b"keep this archive too");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -925,13 +925,13 @@ mod zip_path_tests {
         let dir = std::env::temp_dir().join(format!("suspect-zip-race-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let first = dir.join("suspect-native-logs-42.zip");
-        let second = dir.join("suspect-native-logs-42-1.zip");
+        let first = dir.join("frankenstein-logs-42.zip");
+        let second = dir.join("frankenstein-logs-42-1.zip");
         std::fs::write(&first, b"first").unwrap();
         std::fs::write(&second, b"second").unwrap();
 
         let path = write_zip_unique(&dir, 42, &[]).unwrap();
-        assert_eq!(path.file_name().unwrap(), "suspect-native-logs-42-2.zip");
+        assert_eq!(path.file_name().unwrap(), "frankenstein-logs-42-2.zip");
         assert_eq!(std::fs::read(first).unwrap(), b"first");
         assert_eq!(std::fs::read(second).unwrap(), b"second");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -954,9 +954,9 @@ mod zip_path_tests {
         .unwrap();
 
         assert_eq!(attempts, 2);
-        assert_eq!(path.file_name().unwrap(), "suspect-native-logs-42-1.zip");
+        assert_eq!(path.file_name().unwrap(), "frankenstein-logs-42-1.zip");
         assert_eq!(
-            std::fs::read(dir.join("suspect-native-logs-42.zip")).unwrap(),
+            std::fs::read(dir.join("frankenstein-logs-42.zip")).unwrap(),
             b"created by racing process"
         );
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1019,7 +1019,7 @@ mod encoding_tests {
     /// out before: `fs::read_to_string` refused it and nothing said so.
     #[test]
     fn a_utf16_play_log_is_included_and_redacted() {
-        let text = r"INFO mods: C:\Users\Example Name\Suspect\bin\suspect-native.exe".to_owned()
+        let text = r"INFO mods: C:\Users\Example Name\Suspect\bin\frankenstein.exe".to_owned()
             + "\r\nERROR device removed\r\n";
         let mut bytes = vec![0xFF, 0xFE];
         bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
@@ -1034,7 +1034,7 @@ mod encoding_tests {
         let got = String::from_utf8(entries[0].1.clone()).expect("UTF-8 in the zip");
         assert_eq!(
             got,
-            r"INFO mods: C:\Users\<user>\Suspect\bin\suspect-native.exe".to_owned()
+            r"INFO mods: C:\Users\<user>\Suspect\bin\frankenstein.exe".to_owned()
                 + "\r\nERROR device removed\r\n"
         );
     }
@@ -1166,7 +1166,7 @@ mod contents_tests {
         let root = scratch("logs");
         let logs = root.join("logs");
         std::fs::create_dir_all(&logs).unwrap();
-        for name in ["play.log", "stacks.TXT", "suspect-native-logs-1.zip", "frame.png"] {
+        for name in ["play.log", "stacks.TXT", "frankenstein-logs-1.zip", "frame.png"] {
             std::fs::write(logs.join(name), name).unwrap();
         }
         let mut entries = Vec::new();

@@ -1,6 +1,6 @@
 //! Where AMD's files for FSR are looked for, which the player has: this program brings none.
 //!
-//! In this order: the folder `SUSPECT_NATIVE_FSR_PATH` names; `fsr` beside this program; `fsr` beside `suspect-native.exe`, which is one folder above `native`,
+//! In this order: the folder `SUSPECT_NATIVE_FSR_PATH` names; `fsr` beside this program; `fsr` beside `frankenstein.exe`, which is one folder above `native`,
 //! where it puts this program; and the folder `suspect-native get-fsr` fills, once every file of that is there. The first with what it takes is it.
 use std::path::{Path, PathBuf};
 
@@ -22,7 +22,7 @@ fn of(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-/// The Darner folder: `suspect-native.exe` sets `SUSPECT_NATIVE_HOME` where the player has moved it, and `SUSPECT_NATIVE_FETCHED` to the one it puts
+/// The Darner folder: `frankenstein.exe` sets `SUSPECT_NATIVE_HOME` where the player has moved it, and `SUSPECT_NATIVE_FETCHED` to the one it puts
 /// fetched files in, whatever the name of that is.
 pub(crate) fn home() -> Option<PathBuf> {
     of("SUSPECT_NATIVE_HOME").or_else(|| of("SUSPECT_NATIVE_FETCHED")).or_else(|| Some(of("LOCALAPPDATA")?.join("suspect-native")))
@@ -40,9 +40,9 @@ fn all(named: Option<PathBuf>, program: Option<&Path>, home: Option<&Path>) -> V
         Place { what: "beside the program", folder: program.map(|p| p.join("fsr")), files: &USED },
     ];
     if let Some(above) = above {
-        all.push(Place { what: "beside suspect-native.exe", folder: Some(above.join("fsr")), files: &USED });
+        all.push(Place { what: "beside frankenstein.exe", folder: Some(above.join("fsr")), files: &USED });
     }
-    all.push(Place { what: "what suspect-native.exe get-fsr fetches", folder: home.map(|h| h.join("amd-fidelityfx")), files: &FETCHED });
+    all.push(Place { what: "what frankenstein.exe get-fsr fetches", folder: home.map(|h| h.join("amd-fidelityfx")), files: &FETCHED });
     all
 }
 
@@ -105,7 +105,7 @@ mod tests {
             put(folder, &USED);
             assert_eq!(look(given), Ok((folder.clone(), String::new())));
         }
-        // Only `native` has suspect-native.exe above it.
+        // Only `native` has frankenstein.exe above it.
         assert_eq!(all(None, Some(&root), None).len(), 3);
         assert_eq!(all(None, Some(&program), None).len(), 4);
         std::fs::remove_dir_all(&root).unwrap();

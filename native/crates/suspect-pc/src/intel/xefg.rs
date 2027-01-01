@@ -157,11 +157,11 @@ struct Api {
 static API: OnceLock<Result<Api, String>> = OnceLock::new();
 static VERSION: OnceLock<String> = OnceLock::new();
 
-/// OptiScaler was found next to `suspect-native.exe` (`suspect-native run`, before the host device is made): it brings its own
+/// OptiScaler was found next to `frankenstein.exe` (`suspect-native run`, before the host device is made): it brings its own
 /// swap chain proxy (and its own XeFG route), so native XeFG steps aside and the existing behaviour stays.
 static OPTISCALER: AtomicBool = AtomicBool::new(false);
 
-/// Says OptiScaler is next to `suspect-native.exe`. Call before the host device is made.
+/// Says OptiScaler is next to `frankenstein.exe`. Call before the host device is made.
 pub fn optiscaler_found() {
     OPTISCALER.store(true, Relaxed);
 }
@@ -201,7 +201,7 @@ fn asked() -> u32 {
         let asked = multiplier_asked(super::dlssfg::asked_generator(), super::dlssfg::asked_count());
         if asked > 0 && OPTISCALER.load(Relaxed) {
             tracing::info!(
-                "XeSS frame generation: native XeFG skipped, OptiScaler is next to suspect-native.exe (its own swap chain and frame generation route stay as they are)"
+                "XeSS frame generation: native XeFG skipped, OptiScaler is next to frankenstein.exe (its own swap chain and frame generation route stay as they are)"
             );
             return 0;
         }

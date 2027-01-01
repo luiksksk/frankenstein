@@ -1,5 +1,5 @@
 //! The play log: what a game run writes to its console window, kept in
-//! `<home>\logs\suspect-native-play-<date>-<time>-<pid>.log` (the ten newest
+//! `<home>\logs\frankenstein-play-<date>-<time>-<pid>.log` (the ten newest
 //! kept), where F1's ZIP LOGS and `suspect zip-logs` find it.
 //!
 //! The game runs in this process, so the process's standard output and
@@ -13,7 +13,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 /// The start of the play logs' names (Suspect's launcher reads them by it).
-const PREFIX: &str = "suspect-native-play-";
+const PREFIX: &str = "frankenstein-play-";
 /// How many play logs are kept. (A native start writes two, and one more for each restart from its menu.)
 const KEEP: usize = 24;
 
@@ -250,14 +250,14 @@ mod tests {
         for day in 1..=30 {
             std::fs::write(dir.join(format!("{PREFIX}202612{day:02}-000000-1.log")), "x").unwrap();
         }
-        std::fs::write(dir.join("suspect-native-preload-20261201-000000-1.log"), "kept").unwrap();
+        std::fs::write(dir.join("frankenstein-preload-20261201-000000-1.log"), "kept").unwrap();
         let new = new_log(&dir).unwrap();
         assert!(new.file_name().unwrap().to_string_lossy().starts_with(PREFIX));
         let left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(left.iter().filter(|n| n.starts_with(PREFIX)).count(), KEEP - 1);
         assert!(left.contains(&format!("{PREFIX}20261224-000000-1.log")));
         assert!(!left.contains(&format!("{PREFIX}20261207-000000-1.log")));
-        assert!(left.contains(&"suspect-native-preload-20261201-000000-1.log".to_owned()));
+        assert!(left.contains(&"frankenstein-preload-20261201-000000-1.log".to_owned()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

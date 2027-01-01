@@ -16,7 +16,7 @@ fn main() {
         .cpp(true)
         .std("c++17")
         .include("d3d12ma")
-        // suspect-native.exe beside the title (a double click's start) loads the game folder's
+        // frankenstein.exe beside the title (a double click's start) loads the game folder's
         // MSVCP140, an older one (14.29), whose _Mtx_lock reads null on a mutex made by the
         // newer constexpr constructor: a crash at MSVCP140+0x12f70 at the first lock.
         .define("_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR", None)

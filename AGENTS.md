@@ -22,7 +22,7 @@ São **dois projetos Rust**, cada um com o seu `Cargo.toml`:
 
 | Lugar | O que é |
 |---|---|
-| `native/` | O motor (`suspect_native.dll`), que roda com o jogo |
+| `native/` | O motor (`frankenstein.dll`), que roda com o jogo |
 | `native/crates/suspect-pc/src/render/` | O desenho: gravação dos comandos (`recorder.rs`), cópias (`transfer.rs`), texturas, ampliadores (`upscaler.rs`, `fsr.rs`), tela (`screen.rs`), latência (`reflex.rs`) |
 | `native/crates/suspect-pc/src/engine/` | Tarefas e threads do motor do jogo |
 | `native/crates/suspect-pc/src/intel/` | XeSS e o gerador de quadros da Intel |

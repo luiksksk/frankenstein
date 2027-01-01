@@ -1,4 +1,4 @@
-//! `suspect pipeline-list <out>`: the native port's `render.pipelines`, made on the player's PC from the list `suspect-native.exe` carries, where it was built
+//! `suspect pipeline-list <out>`: the native port's `render.pipelines`, made on the player's PC from the list `frankenstein.exe` carries, where it was built
 //! with one (`SUSPECT_NATIVE_NATIVE_LIST`), and from what the engine created here.
 //!
 //! The list only says what to compile before play (`native/docs/PC_RENDER.md`, "Pipelines before play"); without it the port compiles at first use.
@@ -269,7 +269,7 @@ pub(crate) fn make(from: &[PathBuf], given: Option<&[u8]>, game: Option<&Path>, 
     Ok(Some(Made { pipelines: all.len(), shadows, without_shadows, refused }))
 }
 
-/// Makes the list for a `suspect-native.exe` to carry (`SUSPECT_NATIVE_NATIVE_LIST`): each pipeline of `from` once, in the one form and in the order of its bytes. Shadow
+/// Makes the list for a `frankenstein.exe` to carry (`SUSPECT_NATIVE_NATIVE_LIST`): each pipeline of `from` once, in the one form and in the order of its bytes. Shadow
 /// maps of other sizes are left to the player's copy of the game. How many there are. An entry that cannot be read is an error here, and what was
 /// written is read again: it has to be the same pipelines.
 pub(crate) fn to_carry(from: &[PathBuf], out: &Path) -> Result<usize> {
@@ -302,7 +302,7 @@ fn clean(data: &[u8]) -> Result<Vec<Record>> {
         bytes.extend(&record.bytes);
     }
     if refused > 0 || bytes != data || !all.is_sorted_by(|a, b| a.bytes < b.bytes) {
-        bail!("it is not as `suspect-native.exe pipeline-list --carry` makes it");
+        bail!("it is not as `frankenstein.exe pipeline-list --carry` makes it");
     }
     Ok(all)
 }

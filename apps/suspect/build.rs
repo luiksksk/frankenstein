@@ -40,7 +40,7 @@ fn source_commit() {
 
 /// `src` deflated (best compression) into `OUT_DIR/packed/<name>`, its path: the program
 /// carries files this way and inflates them where it writes them out (`packed`), which keeps
-/// suspect-native.exe under the 50 MB a chat upload takes.
+/// frankenstein.exe under the 50 MB a chat upload takes.
 fn pack(src: &Path, name: &str) -> PathBuf {
     let dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("packed");
     std::fs::create_dir_all(&dir).expect("packed folder");
@@ -253,7 +253,7 @@ fn bundle_d3d12() {
     std::fs::write(&out, text).expect("writing bundled_d3d12.rs");
 }
 
-/// `SUSPECT_NATIVE_NATIVE_DIR=<folder>`: `suspect_native.dll` and `suspect-native-maker.exe`, built from `native/`, go into the program with their BLAKE3; a start writes
+/// `SUSPECT_NATIVE_NATIVE_DIR=<folder>`: `frankenstein.dll` and `frankenstein-maker.exe`, built from `native/`, go into the program with their BLAKE3; a start writes
 /// them to `native\` beside itself (`src/native/parts.rs`). Without the variable none are carried; with it, one that is missing fails the build.
 /// `SUSPECT_NATIVE_NATIVE_LIST=<file>`, the same for the list of the engine's pipelines that `suspect pipeline-list --carry` made.
 fn bundle_native() {
@@ -261,7 +261,7 @@ fn bundle_native() {
     println!("cargo:rerun-if-env-changed=SUSPECT_NATIVE_NATIVE_LIST");
     let mut text = String::from("pub static PARTS: &[Part] = &[\n");
     if let Some(dir) = std::env::var_os("SUSPECT_NATIVE_NATIVE_DIR").filter(|d| !d.is_empty()).map(PathBuf::from) {
-        for name in ["suspect_native.dll", "suspect-native-maker.exe"] {
+        for name in ["frankenstein.dll", "frankenstein-maker.exe"] {
             let file = dir.join(name);
             println!("cargo:rerun-if-changed={}", file.display());
             let bytes = std::fs::read(&file).unwrap_or_else(|e| panic!("SUSPECT_NATIVE_NATIVE_DIR: {}: {e}", file.display()));

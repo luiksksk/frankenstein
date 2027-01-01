@@ -434,7 +434,7 @@ mod tests {
     use std::cell::RefCell;
 
     fn job(at: &Path) -> Job {
-        Job { program: at.join("native/suspect-native.exe"), threads: 9, log: None, card: "card one".into(), cache: at.join("cache") }
+        Job { program: at.join("native/frankenstein-game.exe"), threads: 9, log: None, card: "card one".into(), cache: at.join("cache") }
     }
 
     #[test]
@@ -473,7 +473,7 @@ mod tests {
         let before = name("card", &program);
         assert_eq!(before, name("card", &program));
         assert_ne!(before, name("card, driver 2", &program));
-        // What was made for a program of another name in the same folder (`suspect-native.exe`, before the identity) is not this one's.
+        // What was made for a program of another name in the same folder (`suspect-native.exe`, before this one had its own) is not this one's.
         assert_ne!(before, name("card", &folder.join("suspect-native.exe")));
         std::fs::write(folder.join("render.pack"), b"x").unwrap();
         assert_ne!(before, name("card", &program));

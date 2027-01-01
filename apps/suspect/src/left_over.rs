@@ -176,7 +176,7 @@ fn clear_shaders_in(cache: &Path, pipelines: &Path) -> std::io::Result<u64> {
 }
 
 /// `suspect-native clear-shaders [EXE]`: deletes what is kept there. Settings, saves and logs are not in the cache and stay; so does what the Windows program
-/// goes by, in the folder `native` beside `suspect-native.exe`, and the graphics driver's own shader cache, which Windows' Disk Cleanup clears.
+/// goes by, in the folder `native` beside `frankenstein.exe`, and the graphics driver's own shader cache, which Windows' Disk Cleanup clears.
 pub(crate) fn clear_shaders(exe: Option<&Path>) -> Result<()> {
     let cfg = suspect_core::Config::load()?;
     let pipelines = crate::title::pipelines_for(exe)?;

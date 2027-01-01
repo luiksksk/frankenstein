@@ -17,7 +17,7 @@
 //!
 //! A file can come to harm on a disk with its length, its name and its list as they were: one had nothing but noughts behind two thirds of its
 //! list, and the picture was black. So where a program does not read, or the card refuses it, its digest is looked at, and a word beside the
-//! file ([`DAMAGED`]) has `suspect-native.exe` make it anew.
+//! file ([`DAMAGED`]) has `frankenstein.exe` make it anew.
 use std::cmp::Ordering;
 use std::fs::File;
 use std::ops::Deref;
@@ -227,7 +227,7 @@ impl Pack {
         Ok(pack)
     }
 
-    /// With the programs of `file` as the raw forms of its own ([`raw_of`]), if it is there: `suspect-native.exe` makes one for players who want raw
+    /// With the programs of `file` as the raw forms of its own ([`raw_of`]), if it is there: `frankenstein.exe` makes one for players who want raw
     /// reflections. Without them it is the same pack.
     pub(crate) fn with_raw(self, file: &Path) -> Self {
         if !file.is_file() {

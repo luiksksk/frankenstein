@@ -1,7 +1,7 @@
 //! `suspect_nvngx.dll`, compiled by `build.rs`: makes the calls into `nvngx_dlssnr.dll`, whose
 //! init answers only a caller whose file's path holds `nvngx.dll`. NVIDIA's file is not changed.
 //! `black_box` on each result keeps the call from becoming a jump, which would leave
-//! suspect-native.exe as the caller the library sees.
+//! frankenstein.exe as the caller the library sees.
 
 use std::ffi::c_void;
 use std::hint::black_box;

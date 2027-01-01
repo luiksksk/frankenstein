@@ -1,4 +1,4 @@
-//! `suspect-native.exe` started with nothing after its name (a double click): the game. As Darner's
+//! `frankenstein.exe` started with nothing after its name (a double click): the game. As Darner's
 //! own program does, the title's `game_scarlett_master.exe` is looked for beside the program
 //! (else in `SUSPECT_NATIVE_GAME_DIR`), and the start is `suspect-native run <it> --execute`: the console the
 //! F1 menu chose, the DLSS files in `dlss\` beside the program, as `run` takes them anyway.

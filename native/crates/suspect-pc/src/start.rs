@@ -149,7 +149,7 @@ fn set_up() -> Result<Option<usize>, String> {
     render::space::hold_low_addresses();
     system::after_the_one_before();
     system::process();
-    let own = system::program::own().ok_or("this is not the game's PC program (`suspect-native-maker pc-program` makes it)")?;
+    let own = system::program::own().ok_or("this is not the game's PC program (`frankenstein-maker pc-program` makes it)")?;
     let is = own.hash.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     if is != title::BUILD {
         return Err(format!("the program was made from another build of the game ({is})"));

@@ -901,7 +901,7 @@ fn export(module: usize, name: &std::ffi::CStr) -> Result<usize, String> {
 
 /// The model folder: NGX looks for its models there after the program's own folder. The one
 /// `SUSPECT_NATIVE_DLSS_PATH` names; else the folder `suspect-native get-dlss` filled, once that fetch finished
-/// (`crate::fetched`); else `dlss\` beside `suspect-native.exe` if present. The fetched folder comes
+/// (`crate::fetched`); else `dlss\` beside `frankenstein.exe` if present. The fetched folder comes
 /// before `dlss\` as at Darner's start: a `dlss\` folder holding `nvngx_dlss.dll` alone (copied
 /// by hand) otherwise hid the fetched `nvngx_dlssg.dll`, and frame generation took the driver's
 /// older one.
@@ -1141,7 +1141,7 @@ fn prepare_device(device: &windows::Win32::Graphics::Direct3D12::ID3D12Device) -
             std::mem::transmute::<usize, ReleaseFeature>(release),
         )
     };
-    // The model's folder, searched after the program's own (or `dlss\` beside `suspect-native.exe`).
+    // The model's folder, searched after the program's own (or `dlss\` beside `frankenstein.exe`).
     let model = model_folder();
     // Kept for the run: NGX may look in the folder after init returns.
     let paths: &'static [*const u16] = Box::leak(
@@ -1204,7 +1204,7 @@ fn prepare_device(device: &windows::Win32::Graphics::Direct3D12::ID3D12Device) -
             "DLSS is not available (SuperSampling.Available {available:?}, FeatureInitResult {}; \
              model folder {})",
             init_result_text(init_result),
-            model.as_deref().unwrap_or("none: SUSPECT_NATIVE_DLSS_PATH unset, no download (`suspect-native get-dlss`), no dlss folder beside suspect-native.exe")
+            model.as_deref().unwrap_or("none: SUSPECT_NATIVE_DLSS_PATH unset, no download (`suspect-native get-dlss`), no dlss folder beside frankenstein.exe")
         ));
     }
     let preset = preset();

@@ -1376,7 +1376,7 @@ fn restart_full(switch: Option<&str>, forget: Option<&str>, profile: Option<&str
 
 // ------------------------------------------------------------ shader heap
 
-/// NVIDIA's shader heap for suspect-native.exe as read at the start: none if it
+/// NVIDIA's shader heap for frankenstein.exe as read at the start: none if it
 /// could not be read (no NVIDIA driver), else the profile's size in MiB
 /// (none: the driver's default, 512).
 static HEAP: Mutex<Option<Option<u32>>> = Mutex::new(None);
@@ -1427,7 +1427,7 @@ unsafe extern "system" {
 }
 
 /// Runs `suspect nv-profile --mb <mb>` as Administrator (Windows asks first)
-/// for suspect-native.exe and the title's executable. True if it was started.
+/// for frankenstein.exe and the title's executable. True if it was started.
 pub(super) fn set_heap(mb: u32) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     let mut params = format!("nv-profile --mb {mb}");

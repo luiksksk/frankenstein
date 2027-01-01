@@ -54,7 +54,7 @@ fn load_direct_nr(device: &ID3D12Device) -> Option<DirectNr> {
     // The signed runtime stays under NGX control even after a refusal.
     use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt};
     let Some(path) = compat_runtime() else {
-        tracing::info!("DLSS 5 direct: no {LIBRARY} of {COMPAT_SIZE} bytes beside suspect-native.exe or in dlss5-compat");
+        tracing::info!("DLSS 5 direct: no {LIBRARY} of {COMPAT_SIZE} bytes beside frankenstein.exe or in dlss5-compat");
         return None;
     };
     let folder = path.parent()?.to_path_buf();
@@ -257,7 +257,7 @@ const LIBRARY: &str = "nvngx_dlssnr.dll";
 /// The compatibility runtime's size (its digest is pinned in `manager_runtime`).
 const COMPAT_SIZE: u64 = 276_162_560;
 
-/// The DLSS 5 compatibility runtime, handed out beside suspect-native.exe since it left the
+/// The DLSS 5 compatibility runtime, handed out beside frankenstein.exe since it left the
 /// executable: there first, then `dlss5-compat\` (where earlier releases wrote it out).
 /// Only a file of its size counts (NVIDIA's own runtime has the same name).
 fn compat_runtime() -> Option<std::path::PathBuf> {
@@ -322,7 +322,7 @@ fn why_not(ngx: &Ngx, result: String) -> String {
         };
     }
     if compat_runtime().is_none() {
-        return format!("the DLSS 5 file {LIBRARY} from the release page is not beside suspect-native.exe; put it there and start the game again");
+        return format!("the DLSS 5 file {LIBRARY} from the release page is not beside frankenstein.exe; put it there and start the game again");
     }
     if !file {
         return format!("{LIBRARY} is not in the DLSS model folder; start the game again, and if it stays, fetch DLSS again in F1");
@@ -330,7 +330,7 @@ fn why_not(ngx: &Ngx, result: String) -> String {
     if available == Some(0) {
         // On Windows' own D3D12 runtime NGX refuses it the same way (issue #1136).
         if !agility_runtime() {
-            return "it needs the D3D12 folder from the release beside suspect-native.exe (Windows' own D3D12 runtime is in use)".to_owned();
+            return "it needs the D3D12 folder from the release beside frankenstein.exe (Windows' own D3D12 runtime is in use)".to_owned();
         }
         return "this card or driver does not support it".to_owned();
     }

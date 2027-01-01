@@ -63,7 +63,7 @@ fn the_reason_names_what_the_player_can_do() {
 
 #[test]
 fn a_player_without_suspect_s_file_is_told_what_to_do() {
-    assert!(missing(&[]).contains("nvngx_dlssnr.dll of 276162560 bytes belongs beside suspect-native.exe"));
+    assert!(missing(&[]).contains("nvngx_dlssnr.dll of 276162560 bytes belongs beside frankenstein.exe"));
     assert!(missing(&[(PathBuf::from("G").join(LIBRARY), 0)]).contains("has 0 bytes, FRANKENSTEIN's DLSS 5 file has 276162560"));
 }
 

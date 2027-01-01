@@ -19,7 +19,7 @@ const NAMED_BY: &str = "SUSPECT_NATIVE_CARD";
 const SEEN: &str = "seen: ";
 /// In the answer, of a card without memory the processor writes in place: the native program copies what the processor writes to it, which is slower.
 const BY_COPIES: &str = ", without Resizable BAR";
-/// It takes a second at most, but on a busy PC, or while a virus scanner looks at a new `suspect-native.exe`, it took more than 30.
+/// It takes a second at most, but on a busy PC, or while a virus scanner looks at a new `frankenstein.exe`, it took more than 30.
 const PATIENCE: Duration = Duration::from_secs(120);
 
 /// The card the native program would take, with its driver's version. `Err`: there is none, and what each lacks. `cvv`:
@@ -124,7 +124,7 @@ fn read(said: &str) -> Option<Result<String>> {
 }
 
 /// Takes Windows' own `winmm.dll` before anybody asks for one by its name. A driver does while it is asked here, and lets go of it again: another
-/// program's beside `suspect-native.exe` (an unlocker of frame generation) would be taken for it, and go while a thread of its own still runs in it. This
+/// program's beside `frankenstein.exe` (an unlocker of frame generation) would be taken for it, and go while a thread of its own still runs in it. This
 /// process has no use for that one; the game's gets it as before.
 fn windows_own_winmm() {
     use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};

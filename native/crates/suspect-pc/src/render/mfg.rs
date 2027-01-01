@@ -634,7 +634,7 @@ fn status_with(arch: Arch, enabled: bool, patched: bool, refused: bool) -> &'sta
         Arch::Other => "Does nothing on this card: it is for the RTX 40.",
         Arch::Ada if !enabled => "Off now. It counts from the next start on.",
         Arch::Ada if patched => "On: this card may make more than one picture to a frame.",
-        Arch::Ada if refused => "On, but the nvngx_dlssg.dll in use is too old or unknown to it, so 2x is the most. `suspect-native.exe get-dlss` fetches a newer one.",
+        Arch::Ada if refused => "On, but the nvngx_dlssg.dll in use is too old or unknown to it, so 2x is the most. `frankenstein.exe get-dlss` fetches a newer one.",
         Arch::Ada => "On. It acts when frame generation begins.",
     }
 }

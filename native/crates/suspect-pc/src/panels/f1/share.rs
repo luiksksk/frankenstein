@@ -32,9 +32,9 @@ use super::{LAYER_KEYS, Pick, State, look, menu, parse as parse_choice, save};
 const NOTE_COLUMNS: usize = 74;
 
 /// The file the export writes, beside `settings.ini`.
-pub(super) const FILE_NAME: &str = "suspect-native-settings-export.ini";
+pub(super) const FILE_NAME: &str = "frankenstein-settings-export.ini";
 /// The file of F1 > Settings > Export controls: key bindings and controller bindings only.
-pub(super) const CONTROLS_FILE_NAME: &str = "suspect-native-controls-export.ini";
+pub(super) const CONTROLS_FILE_NAME: &str = "frankenstein-controls-export.ini";
 
 /// The next import (its dialog) applies only key bindings and controller bindings.
 static CONTROLS_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -161,7 +161,7 @@ pub(super) fn snapshot(s: &State) -> Vec<Entry> {
 /// The export's text.
 pub(super) fn render(entries: &[Entry]) -> String {
     let mut out = String::from(
-        "; Suspect settings export (F10 menu). Share this file and import it with\n\
+        "; Frankenstein settings export (F10 menu). Share this file and import it with\n\
          ; F10 > Import settings (Picture tab; Display tab in the new look).\n\
          ; Never in it: folders (pipeline cache), paths, DLLs, device names,\n\
          ; memory budgets. Unknown keys are ignored and invalid values skipped.\n\n",

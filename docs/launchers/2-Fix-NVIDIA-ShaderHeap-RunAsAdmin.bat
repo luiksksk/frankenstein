@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Suspect Native - Step 2: Fix NVIDIA Shader Heap (Run as Administrator)
+title Frankenstein - Step 2: Fix NVIDIA Shader Heap (Run as Administrator)
 set "SUSPECT_NATIVE_ROOT=%~dp0"
 if "%SUSPECT_NATIVE_ROOT:~-1%"=="\" set "SUSPECT_NATIVE_ROOT=%SUSPECT_NATIVE_ROOT:~0,-1%"
 
@@ -16,10 +16,10 @@ if errorlevel 1 (
 )
 
 echo ====================================================================
-echo  STEP 2: Set NVIDIA Driver Shader Heap for suspect-native.exe (prevents 0x887A0005)
+echo  STEP 2: Set NVIDIA Driver Shader Heap for frankenstein.exe (prevents 0x887A0005)
 echo ====================================================================
 echo.
-echo  suspect-native.exe also sets 2048 MiB by itself at a start when the heap is
+echo  frankenstein.exe also sets 2048 MiB by itself at a start when the heap is
 echo  below 1024 MiB. Use this file to set it before that, or to pick 1024.
 echo.
 echo  Choose your GPU VRAM size:
@@ -34,18 +34,18 @@ if errorlevel 2 (
 )
 
 echo.
-if exist "%SUSPECT_NATIVE_ROOT%\suspect-native.exe" goto :have_suspect
-echo ERROR: suspect-native.exe not found in:
+if exist "%SUSPECT_NATIVE_ROOT%\frankenstein.exe" goto :have_suspect
+echo ERROR: frankenstein.exe not found in:
 echo   %SUSPECT_NATIVE_ROOT%
-echo Put this .bat file in the same folder as suspect-native.exe.
+echo Put this .bat file in the same folder as frankenstein.exe.
 pause
 exit /b 1
 :have_suspect
-echo Applying NVIDIA profile (%HEAP_MB% MiB) to "%SUSPECT_NATIVE_ROOT%\suspect-native.exe"...
-"%SUSPECT_NATIVE_ROOT%\suspect-native.exe" nv-profile --mb %HEAP_MB%
+echo Applying NVIDIA profile (%HEAP_MB% MiB) to "%SUSPECT_NATIVE_ROOT%\frankenstein.exe"...
+"%SUSPECT_NATIVE_ROOT%\frankenstein.exe" nv-profile --mb %HEAP_MB%
 echo.
 echo Verifying current status:
-"%SUSPECT_NATIVE_ROOT%\suspect-native.exe" nv-profile
+"%SUSPECT_NATIVE_ROOT%\frankenstein.exe" nv-profile
 echo.
 echo Done! Now launch one of the Play .bat files normally (NOT as administrator).
 echo.

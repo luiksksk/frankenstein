@@ -381,9 +381,9 @@ const NEURAL: &[Word] = &[
     ("Does nothing on this card: it is for the RTX 40.", "", "No hace nada en esta tarjeta: es para las RTX 40."),
     ("On: this card may make more than one picture to a frame.", "", "Activado: esta tarjeta puede generar más de una imagen por fotograma."),
     (
-        "On, but the nvngx_dlssg.dll in use is too old or unknown to it, so 2x is the most. `suspect-native.exe get-dlss` fetches a newer one.",
+        "On, but the nvngx_dlssg.dll in use is too old or unknown to it, so 2x is the most. `frankenstein.exe get-dlss` fetches a newer one.",
         "",
-        "Activado, pero el nvngx_dlssg.dll en uso es demasiado antiguo o no lo conoce, así que el máximo es 2x. `suspect-native.exe get-dlss` descarga uno más nuevo.",
+        "Activado, pero el nvngx_dlssg.dll en uso es demasiado antiguo o no lo conoce, así que el máximo es 2x. `frankenstein.exe get-dlss` descarga uno más nuevo.",
     ),
     ("On. It acts when frame generation begins.", "", "Activado. Actúa cuando empieza la generación de fotogramas."),
     ("Enable DLSS 5", "", "Activar DLSS 5"),

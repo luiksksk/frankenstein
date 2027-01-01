@@ -259,7 +259,7 @@ fn usual_dirs() -> Vec<PathBuf> {
     )
 }
 
-/// [`usual_dirs`] of `suspect-native.exe`'s folder, `SUSPECT_NATIVE_DLSS_PATH`'s folder and the folder
+/// [`usual_dirs`] of `frankenstein.exe`'s folder, `SUSPECT_NATIVE_DLSS_PATH`'s folder and the folder
 /// `suspect-native get-dlss` filled (given only once its fetch finished, `crate::fetched`). The
 /// fetched folder is last: a folder of the player's own that holds the interposer is one
 /// put there for Streamline, and wins.

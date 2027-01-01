@@ -468,7 +468,7 @@ fn suspect_s(file: &Path) -> bool {
     std::fs::metadata(file).is_ok_and(|m| m.is_file() && m.len() == neural_direct::SIZE)
 }
 
-/// Where players put it: beside `suspect-native.exe`, which lies in the game's folder, or this program, which has one of its own there.
+/// Where players put it: beside `frankenstein.exe`, which lies in the game's folder, or this program, which has one of its own there.
 fn homes() -> impl Iterator<Item = PathBuf> {
     let program = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
     [std::env::var_os("SUSPECT_NATIVE_GAME_DIR").map(PathBuf::from), program].into_iter().flatten()
@@ -485,7 +485,7 @@ fn missing(there: &[(PathBuf, u64)]) -> String {
     let size = neural_direct::SIZE;
     match there.first() {
         Some((file, has)) => format!("{} has {has} bytes, FRANKENSTEIN's DLSS 5 file has {size}: get it again and put it there", file.display()),
-        None => format!("FRANKENSTEIN's DLSS 5 file is missing: {LIBRARY} of {size} bytes belongs beside suspect-native.exe"),
+        None => format!("FRANKENSTEIN's DLSS 5 file is missing: {LIBRARY} of {size} bytes belongs beside frankenstein.exe"),
     }
 }
 

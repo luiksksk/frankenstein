@@ -306,7 +306,7 @@ fn hook(hwnd: HWND) {
                 .insert(hwnd as usize, replaced);
         }
     }
-    // The game's own icon on its window and the taskbar (`super::icon`), not suspect-native.exe's.
+    // The game's own icon on its window and the taskbar (`super::icon`), not frankenstein.exe's.
     // SAFETY: a plain query on a window of this thread.
     if unsafe { wm::GetParent(hwnd) }.is_null() {
         super::icon::start(hwnd);

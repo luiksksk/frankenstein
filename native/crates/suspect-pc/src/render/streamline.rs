@@ -106,7 +106,7 @@ fn stays_out(s: &Start) -> Option<&'static str> {
 /// Where its files are, all of them, and signed.
 fn files(folders: &[PathBuf], signed: impl Fn(&Path) -> bool) -> Result<PathBuf, String> {
     let all = || std::iter::once(INTERPOSER).chain(PLUGINS);
-    let Some(folder) = folders.iter().find(|f| f.join(INTERPOSER).is_file()) else { return Err(format!("{INTERPOSER} is not there (`suspect-native.exe get-dlss` fetches it)")) };
+    let Some(folder) = folders.iter().find(|f| f.join(INTERPOSER).is_file()) else { return Err(format!("{INTERPOSER} is not there (`frankenstein.exe get-dlss` fetches it)")) };
     if let Some(file) = all().find(|file| !folder.join(file).is_file()) {
         return Err(format!("{file} is missing in {}", folder.display()));
     }

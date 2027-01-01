@@ -52,7 +52,7 @@ mod tests {
 
     #[test]
     fn hdr_is_asked_for_by_1_with_spaces_around_it() {
-        // `set SUSPECT_NATIVE_HDR=1 && suspect-native.exe ...` in cmd leaves `1 `.
+        // `set SUSPECT_NATIVE_HDR=1 && frankenstein.exe ...` in cmd leaves `1 `.
         for v in ["1", "1 ", " 1", "\t1\r\n"] {
             assert!(asked_on(v), "{v:?} asks for HDR");
         }

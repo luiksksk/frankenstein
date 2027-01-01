@@ -2,7 +2,7 @@
 //! `amd_fidelityfx_loader_dx12.dll` and the effect libraries beside it
 //! (`amd_fidelityfx_upscaler_dx12.dll`, `amd_fidelityfx_framegeneration_dx12.dll`),
 //! from the folder `SUSPECT_NATIVE_FSR_PATH` names, else the one `suspect-native get-fsr` filled, else `fsr\`
-//! beside `suspect-native.exe` ([`amd_folder`]). FSR upscaling ([`crate::dlss`])
+//! beside `frankenstein.exe` ([`amd_folder`]). FSR upscaling ([`crate::dlss`])
 //! and FSR frame generation ([`crate::dlssfg`]) call it through [`api`].
 //!
 //! The runtime is loaded and called by function pointer, not linked:
@@ -15,7 +15,7 @@
 //!
 //! A second runtime of the same API is DittoSR ([`Library::Ditto`]): one
 //! DLL, `amd_fidelityfx_dx12.dll` of its build, from the folder
-//! `SUSPECT_NATIVE_DITTOSR_PATH` names, else `dittosr\` beside `suspect-native.exe`. It answers
+//! `SUSPECT_NATIVE_DITTOSR_PATH` names, else `dittosr\` beside `frankenstein.exe`. It answers
 //! the upscaler itself and, with `frame_gen=1` in the `dittosr.ini` beside
 //! it, frame generation with a context of its own (prepare and dispatch
 //! alone, as [`crate::fsrfg`] drives it). Without AMD's DLL beside it (as
@@ -349,7 +349,7 @@ pub fn provider(library: Library, context: &mut Context) -> Option<String> {
 
 /// Loads a runtime once the host device is made: AMD's from
 /// [`amd_folder`], DittoSR's from `SUSPECT_NATIVE_DITTOSR_PATH` (else `dittosr\`
-/// beside `suspect-native.exe`). Ok: the line to print, with the versions offered on
+/// beside `frankenstein.exe`). Ok: the line to print, with the versions offered on
 /// this device; Err: why it is not there. Calling again returns the first
 /// answer.
 pub fn prepare(library: Library) -> Result<String, String> {
@@ -357,7 +357,7 @@ pub fn prepare(library: Library) -> Result<String, String> {
     ANSWER[library.index()].get_or_init(|| load(library)).clone()
 }
 
-/// Resolves `<exe_dir>\<dir_name>` as a fallback folder beside `suspect-native.exe`.
+/// Resolves `<exe_dir>\<dir_name>` as a fallback folder beside `frankenstein.exe`.
 fn beside_exe(dir_name: &str) -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| format!("the executable's folder is not known ({e})"))?;
     let beside = exe.parent().map(|d| d.join(dir_name)).ok_or("the executable has no folder")?;
@@ -366,7 +366,7 @@ fn beside_exe(dir_name: &str) -> Result<String, String> {
 
 /// The folder of AMD's runtime: the one `SUSPECT_NATIVE_FSR_PATH` names; else the folder
 /// `suspect-native get-fsr` filled, once that fetch finished (`crate::fetched`); else `fsr\` beside
-/// `suspect-native.exe` where its loader is there. `None`: none of them.
+/// `frankenstein.exe` where its loader is there. `None`: none of them.
 pub fn amd_folder() -> Option<std::path::PathBuf> {
     let named = std::env::var("SUSPECT_NATIVE_FSR_PATH").ok().filter(|p| !p.trim().is_empty());
     let beside = crate::fetched::beside_exe("fsr")?;

@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Suspect Native - Optional: exclude the pipeline cache from Windows Defender (Run as Administrator)
+title Frankenstein - Optional: exclude the pipeline cache from Windows Defender (Run as Administrator)
 set "SUSPECT_NATIVE_ROOT=%~dp0"
 if "%SUSPECT_NATIVE_ROOT:~-1%"=="\" set "SUSPECT_NATIVE_ROOT=%SUSPECT_NATIVE_ROOT:~0,-1%"
 rem suspect's default pipeline cache, unless the environment names another.

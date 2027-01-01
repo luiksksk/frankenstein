@@ -2,7 +2,7 @@
 //!
 //! NVIDIA's cards run a mesh group 32 lanes at a time. In the pack a group of 128 threads is one of 32 that go round the whole program four times, each
 //! round behind the one before and its reads of memory. Some programs are quicker when a thread does four lanes (or two) side by side: their reads go
-//! out together. `suspect-native.exe` makes that form of them in a file beside the pack ([`FILE`], `make-pack --woven`): the pack stays as it is.
+//! out together. `frankenstein.exe` makes that form of them in a file beside the pack ([`FILE`], `make-pack --woven`): the pack stays as it is.
 //!
 //! Such a form runs in the place of the pack's own ([`super::pack::Pack::with_woven`]) where both bind the very same, byte for byte. It hands on the same
 //! vertices and triangles, each at the same place. With 16-bit values two to a dword ([`super::packed`]) the packed forms are made this way themselves.

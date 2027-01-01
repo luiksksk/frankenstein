@@ -106,7 +106,7 @@ pub(super) fn raw(game: &Path, folder: &Path, build: &str) -> Result<()> {
 /// The list of the engine's pipelines, which the program can do without.
 pub(super) const LIST: &str = "render.pipelines";
 
-/// Makes the list out of those of earlier runs here, `from`, and the one `suspect-native.exe` carries, `given` ([`crate::pipeline_list`]): what is made, in words.
+/// Makes the list out of those of earlier runs here, `from`, and the one `frankenstein.exe` carries, `given` ([`crate::pipeline_list`]): what is made, in words.
 /// Again when the first have grown by a good part since, or the other is another one; one that was put there by hand (it has no note) stays. `None`:
 /// nothing new, or there is no list.
 pub(super) fn list(folder: &Path, game: &Path, from: &[PathBuf], given: Option<&super::parts::Part>) -> Result<Option<String>> {
@@ -221,7 +221,7 @@ fn size(folder: &Path) -> u64 {
 /// Whether they can be made here: this program knows how, and the disk has room for them.
 pub(super) fn can(folder: &Path, build: &str, steps: &[&Step]) -> Result<()> {
     if let Some(step) = steps.iter().find(|step| step.make.is_none()) {
-        bail!("native\\{} is missing, and this suspect-native.exe cannot make it from the game's files yet", step.file);
+        bail!("native\\{} is missing, and this frankenstein.exe cannot make it from the game's files yet", step.file);
     }
     let needs = steps.iter().map(|step| step.room.saturating_sub(size(&step.work(folder, build)))).sum::<u64>() + SPARE;
     match super::free(folder) {

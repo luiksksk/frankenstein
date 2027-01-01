@@ -17,7 +17,7 @@ fn on_by_default(name: &str) -> bool {
 /// What `frankenstein.exe get-xess` makes in the program's own folder.
 const FETCHED: &str = "intel-xess";
 
-/// The folders looked in, in order: the one `SUSPECT_NATIVE_XESS_PATH` names; `xess` beside this program; `xess` beside `suspect-native.exe`, one folder
+/// The folders looked in, in order: the one `SUSPECT_NATIVE_XESS_PATH` names; `xess` beside this program; `xess` beside `frankenstein.exe`, one folder
 /// above `native`; beside each of them; and the one `get-xess` fills.
 fn folders() -> Vec<PathBuf> {
     let of = |name: &str| std::env::var_os(name).filter(|v| !v.to_string_lossy().trim().is_empty()).map(PathBuf::from);

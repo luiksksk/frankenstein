@@ -8,7 +8,7 @@
 //! one) and shows them as a bar.
 //!
 //! The window says what is done as well as how far: the time in the step, and a note when the count of pipelines has stood still for a minute (a large
-//! pipeline, not a hang). The lines, printed and logged, are also written to `<Darner folder>\logs\suspect-native-preload-<time>-<pid>.log`, which a
+//! pipeline, not a hang). The lines, printed and logged, are also written to `<Darner folder>\logs\frankenstein-preload-<time>-<pid>.log`, which a
 //! player can attach to a report.
 //!
 //! `SUSPECT_NATIVE_PRELOAD_WINDOW=0` (Suspect's launcher): no window. The launcher shows the progress from the lines printed, and has the window's
@@ -366,9 +366,9 @@ fn stamp(seconds: u64) -> String {
 }
 
 /// The log file prefix; the five newest of them are kept.
-const LOG_PREFIX: &str = "suspect-native-preload-";
+const LOG_PREFIX: &str = "frankenstein-preload-";
 
-/// Where this preload's log goes: `<logs>\suspect-native-preload-<time>-<pid>.log`, the five newest
+/// Where this preload's log goes: `<logs>\frankenstein-preload-<time>-<pid>.log`, the five newest
 /// of those kept. `None` when the folder cannot be made (the lines then go to the console only).
 fn log_path_in(logs: &Path, now: u64, pid: u32) -> Option<PathBuf> {
     std::fs::create_dir_all(logs).ok()?;
@@ -1550,7 +1550,7 @@ mod tests {
         let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         left.sort();
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(path.file_name().unwrap(), "suspect-native-preload-20261204-120000-42.log");
+        assert_eq!(path.file_name().unwrap(), "frankenstein-preload-20261204-120000-42.log");
         // Four old preload logs, the play log and the report ZIP.
         assert_eq!(left.len(), 6, "{left:?}");
         assert!(left.contains(&report));
@@ -1655,7 +1655,7 @@ pub(crate) mod demo {
         let ago = |secs: u64| now.checked_sub(Duration::from_secs(secs));
         let view = |progress: Progress| window::View {
             progress,
-            log: r"C:\Users\player\AppData\Local\Suspect\native\logs\suspect-native-preload-20261226-194500-4242.log".into(),
+            log: r"C:\Users\player\AppData\Local\Suspect\native\logs\frankenstein-preload-20261226-194500-4242.log".into(),
             hover: 0,
             start_when_done: true,
             why: None,
@@ -1765,7 +1765,7 @@ pub(crate) mod demo {
                         fits("the box's label", label_width(tr("preload.start_when_done"), BODY, false, 0), wide - SWITCH.0 - GAP);
                     }
                     // A path longer than the log's line loses its middle to "...", as a path may: the file's name is always there whole.
-                    let log = tr_format("preload.log", &[&r"...\suspect-native-preload-20261226-194500-1234567.log"]);
+                    let log = tr_format("preload.log", &[&r"...\frankenstein-preload-20261226-194500-1234567.log"]);
                     fits("the log", label_width(&log, 11, false, 0), wide);
                     // The two buttons do not meet.
                     let (play, quit) = window::buttons();
@@ -1798,7 +1798,7 @@ pub(crate) mod demo {
         }
         let picture = std::env::var_os("SUSPECT_NATIVE_PRELOAD_DEMO_PICTURE").map(PathBuf::from);
         ENDED.store(false, Ordering::Relaxed);
-        *lock(&LOG_PATH) = r"C:\Users\player\AppData\Local\Suspect\native\logs\suspect-native-preload-20261226-194500-4242.log".into();
+        *lock(&LOG_PATH) = r"C:\Users\player\AppData\Local\Suspect\native\logs\frankenstein-preload-20261226-194500-4242.log".into();
         *lock(&PROGRESS) = Progress {
             step: 1,
             named: Some(Named { steps: 1, label: "preload.step.build", pipelines: Some((21000, 83559)) }),

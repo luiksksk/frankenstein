@@ -1,6 +1,6 @@
 //! The icon of the game's window, and so of its button on the taskbar: the game's own, made while it runs from the pictures its folder has. Its
 //! manifest (`MicrosoftGame.config`, beside its program) names them in the `ShellVisuals` element. Nothing of them is kept. If there are none, the
-//! window stays as Windows makes it, and the log says so. From Darner's `icon.rs` (GPL-3.0-or-later). (`suspect-native.exe`, which starts the game, has Darner's.)
+//! window stays as Windows makes it, and the log says so. From Darner's `icon.rs` (GPL-3.0-or-later). (`frankenstein.exe`, which starts the game, has Darner's.)
 
 use std::path::{Component, Path, PathBuf};
 

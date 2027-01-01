@@ -66,7 +66,7 @@ static WHO: AtomicU32 = AtomicU32::new(0);
 static OFFERED: [OnceLock<Result<u32, String>>; 2] = [const { OnceLock::new() }; 2];
 static GAVE_UP: [OnceLock<String>; 2] = [const { OnceLock::new() }; 2];
 /// Why there is none by one that was never heard of.
-const UNHEARD: [&str; 2] = ["DLSS is not to be had here", "AMD's library is not to be had here (`suspect-native.exe get-fsr` fetches it)"];
+const UNHEARD: [&str; 2] = ["DLSS is not to be had here", "AMD's library is not to be had here (`frankenstein.exe get-fsr` fetches it)"];
 /// The library refuses pictures like the ones there are now.
 static REFUSED: AtomicBool = AtomicBool::new(false);
 

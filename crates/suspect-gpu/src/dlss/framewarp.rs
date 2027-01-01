@@ -5,7 +5,7 @@
 //!
 //! The warp is NVIDIA's, NGX feature 15 in its own runtime, `nvngx_latewarp.dll`. That file
 //! is in no NVIDIA SDK or driver package and Darner may not hand it out: the player puts
-//! their own copy in `dlss\` beside `suspect-native.exe` (copied from there into the DLSS model
+//! their own copy in `dlss\` beside `frankenstein.exe` (copied from there into the DLSS model
 //! folder once) or in the model folder itself. NGX's core loads it from there and checks
 //! NVIDIA's signature; Darner takes only a file of runtime version 310, whose parameters
 //! are the ones set below ([`RUNTIME_MAJOR`]).
@@ -463,7 +463,7 @@ fn runtime_refusal() -> Option<String> {
                 match beside.map(|from| std::fs::copy(from, &there)) {
                     Some(Ok(_)) => tracing::info!("Frame Warp: {LIBRARY} copied into the DLSS model folder"),
                     Some(Err(error)) => return Some(format!("{LIBRARY} could not be copied into {}: {error}", folder.display())),
-                    None => return Some(format!("{LIBRARY} is not in dlss\\ beside suspect-native.exe nor in {}", folder.display())),
+                    None => return Some(format!("{LIBRARY} is not in dlss\\ beside frankenstein.exe nor in {}", folder.display())),
                 }
             }
             let bytes = match std::fs::read(&there) {

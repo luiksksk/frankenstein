@@ -14,7 +14,7 @@ pub(super) const NVIDIA: u32 = 0x10de;
 
 const SETTING: u32 = 0x001a_bc0f;
 const ENOUGH: u32 = 1 << 30;
-/// The profile a program without one gets: the one `suspect-native.exe nv-profile` makes too (`apps/suspect/src/nvprofile.rs`), whose `--remove` takes it away.
+/// The profile a program without one gets: the one `frankenstein.exe nv-profile` makes too (`apps/suspect/src/nvprofile.rs`), whose `--remove` takes it away.
 const PROFILE: &str = "FRANKENSTEIN (shader heap)";
 
 /// Answers of the driver's that mean something here.

@@ -1541,7 +1541,7 @@ mod tests {
         use std::path::Path;
         let repo = Path::new("repo");
         let target = repo.join("target");
-        // `cargo build --release -p suspect-native`: target\release\suspect-native.exe, and build.rs
+        // `cargo build --release -p suspect-native`: target\release\frankenstein.exe, and build.rs
         // writes target\shader-replace, one level up.
         let plain = target.join("release");
         assert_eq!(
@@ -1552,7 +1552,7 @@ mod tests {
         // further up the drive.
         let game = Path::new("drive").join("games").join("title");
         assert_eq!(super::candidates(&game), vec![game.join("shader-replace")]);
-        // `--target x86_64-pc-windows-msvc`: target\<target>\release\suspect-native.exe,
+        // `--target x86_64-pc-windows-msvc`: target\<target>\release\frankenstein.exe,
         // two levels up, as before, and not target\<target>\shader-replace,
         // which the build never writes.
         let explicit = target.join("x86_64-pc-windows-msvc").join("release");

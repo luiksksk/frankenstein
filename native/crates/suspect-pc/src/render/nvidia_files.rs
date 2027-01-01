@@ -1,6 +1,6 @@
 //! Where NVIDIA's files for DLSS are looked for, which the player has: this program brings none.
 //!
-//! In this order: the folder `SUSPECT_NATIVE_DLSS_PATH` names; `dlss` beside the program and beside `suspect-native.exe`, which is one folder above it; beside either; and
+//! In this order: the folder `SUSPECT_NATIVE_DLSS_PATH` names; `dlss` beside the program and beside `frankenstein.exe`, which is one folder above it; beside either; and
 //! the folder `suspect-native get-dlss` fills, once every file of that is there (Darner's `fetched.rs`, GPL-3.0-or-later). NGX gets the folders in the order they are to count.
 //!
 //! The library for neural rendering goes about in two kinds with one name: NVIDIA's own, and the one of Darner's releases, which nobody signed and
@@ -23,7 +23,7 @@ pub(super) fn folders() -> Vec<PathBuf> {
     in_order(there(of("SUSPECT_NATIVE_DLSS_PATH"), &programs, home), signed)
 }
 
-/// `programs`: this program's folder and that of `suspect-native.exe`, which may be the same.
+/// `programs`: this program's folder and that of `frankenstein.exe`, which may be the same.
 fn there(named: Option<PathBuf>, programs: &[PathBuf], home: Option<PathBuf>) -> Vec<PathBuf> {
     let has = |folder: &PathBuf, file: &str| folder.join(file).is_file();
     let dlss = programs.iter().map(|p| p.join("dlss"));

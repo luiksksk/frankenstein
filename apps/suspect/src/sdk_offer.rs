@@ -165,7 +165,7 @@ fn should_ask(declined: Option<&str>, picked: bool) -> bool {
 
 /// The `declined` file's text for a "no", given with DLSS or FSR `picked` or not.
 fn declined_text(command: &str, picked: bool) -> String {
-    let mut text = format!("asked once; `suspect-native.exe {command}` fetches them\r\n");
+    let mut text = format!("asked once; `frankenstein.exe {command}` fetches them\r\n");
     if picked {
         text.push_str(DECLINED_PICKED);
         text.push_str("\r\n");
@@ -719,7 +719,7 @@ mod tests {
         assert!(should_ask(None, false));
         assert!(should_ask(None, true));
         let plain = declined_text("get-dlss", false);
-        assert!(plain.contains("suspect-native.exe get-dlss"));
+        assert!(plain.contains("frankenstein.exe get-dlss"));
         assert!(!should_ask(Some(&plain), false));
         assert!(should_ask(Some(&plain), true), "DLSS picked after a no without it (#514)");
         let with_pick = declined_text("get-fsr", true);

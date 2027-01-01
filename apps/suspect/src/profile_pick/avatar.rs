@@ -38,7 +38,7 @@ pub(super) fn portrait(data: &Path, id: &str) -> Option<Vec<u8>> {
 }
 
 /// The four default pictures, one under the other (`defaults.jpg`: as raw pixels they were 4 MB
-/// of suspect-native.exe), decoded once. `None` when Windows cannot decode them: the picker then draws
+/// of frankenstein.exe), decoded once. `None` when Windows cannot decode them: the picker then draws
 /// the profile without a picture, as for one that has none.
 fn defaults() -> Option<&'static [u8]> {
     static PIXELS: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();

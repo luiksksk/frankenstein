@@ -1,5 +1,5 @@
 //! Files the program carries deflated (`build.rs`'s `pack`): the D3D12 runtime and the
-//! game's Windows program, inflated where they are written out. Kept this way, suspect-native.exe fits
+//! game's Windows program, inflated where they are written out. Kept this way, frankenstein.exe fits
 //! the 50 MB a chat upload takes.
 
 /// `packed` inflated.

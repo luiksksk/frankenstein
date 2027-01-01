@@ -456,7 +456,7 @@ fn a_new_beginning_takes_away_only_what_can_be_compiled_again() {
     std::fs::remove_dir_all(&at).unwrap();
 }
 
-/// A start the menu asks for to have pipelines made does so, though suspect-native.exe wanted no look in the start before; any other start heeds that, and
+/// A start the menu asks for to have pipelines made does so, though frankenstein.exe wanted no look in the start before; any other start heeds that, and
 /// what the player says themself always counts.
 #[test]
 fn a_new_beginning_is_not_kept_from_looking() {

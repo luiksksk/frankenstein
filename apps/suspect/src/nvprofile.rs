@@ -118,12 +118,13 @@ pub fn own_name() -> String {
     std::env::current_exe()
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "suspect-native.exe".to_owned())
+        .unwrap_or_else(|| "frankenstein.exe".to_owned())
 }
 
 pub fn exe_names(own: Option<&str>, extra: &[String]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    let candidates = std::iter::once("suspect-native.exe")
+    let candidates = ["frankenstein.exe", "frankenstein-game.exe"]
+        .into_iter()
         .chain(own)
         .chain(extra.iter().map(String::as_str));
     for name in candidates {
@@ -343,7 +344,7 @@ impl Drs {
             None
         };
         if !same_profile {
-            eprintln!("{label}: the driver uses a profile made for this path (often by the NVIDIA app), not the one found by name. Run `suspect-native.exe nv-profile --mb 2048` again from this build: it sets the shader heap in that profile too.");
+            eprintln!("{label}: the driver uses a profile made for this path (often by the NVIDIA app), not the one found by name. Run `frankenstein.exe nv-profile --mb 2048` again from this build: it sets the shader heap in that profile too.");
         }
         Ok((bytes.map(|b| b >> 20), same_profile))
     }
@@ -522,7 +523,7 @@ pub fn install(mb: u32, exes: &[String]) -> Result<()> {
     }
     drs.save()?;
     println!(
-        "shader heap set to {mb} MiB and power management to Prefer maximum performance. Start the game again for them to apply; `suspect-native.exe nv-profile --remove` takes them away."
+        "shader heap set to {mb} MiB and power management to Prefer maximum performance. Start the game again for them to apply; `frankenstein.exe nv-profile --remove` takes them away."
     );
     Ok(())
 }
@@ -547,7 +548,7 @@ pub fn remove() -> Result<()> {
     if let Some(handle) = drs.find_profile(PROFILE_BEFORE)? {
         // (The names the entries have, which need not be the ones asked for.)
         let mut ours: Vec<String> = Vec::new();
-        for exe in exe_names(Some(&own_name()), &["suspect-native-maker.exe".to_owned()]) {
+        for exe in exe_names(Some(&own_name()), &["suspect-native.exe", "suspect-native-maker.exe"].map(str::to_owned)) {
             if let Some(app) = drs.application(&exe)?
                 && app.profile == handle
                 && !ours.contains(&app.name)
@@ -605,11 +606,11 @@ mod tests {
 
     #[test]
     fn the_heap_is_set_in_a_profile_the_full_path_puts_the_executable_in() {
-        let path = r"c:\games\game\suspect-native.exe";
+        let path = r"c:\games\game\frankenstein.exe";
         // The NVIDIA app's entry for the path: another profile than the name's.
         let found = path_profile_to_set(path, &[1, 2], |key| {
             assert_eq!(key, path);
-            Ok(Some((7, "c:\\games\\game\\suspect-native.exe".to_owned())))
+            Ok(Some((7, "c:\\games\\game\\frankenstein.exe".to_owned())))
         })
         .unwrap();
         assert_eq!(found.map(|(h, _)| h), Some(7));
@@ -621,24 +622,24 @@ mod tests {
 
     #[test]
     fn status_distinguishes_two_installations_from_the_bare_name() {
-        let own = r"C:\Games\suspect-native.exe";
-        let extra = [r"D:\Games\suspect-native.exe".to_owned(), "suspect-native.exe".to_owned()];
-        assert_eq!(status_names(own, &extra).unwrap(), [own, r"D:\Games\suspect-native.exe", "suspect-native.exe"]);
-        assert_eq!(exe_names(Some(own), &extra), ["suspect-native.exe"]); // --mb still registers basenames
+        let own = r"C:\Games\frankenstein.exe";
+        let extra = [r"D:\Games\frankenstein.exe".to_owned(), "frankenstein.exe".to_owned()];
+        assert_eq!(status_names(own, &extra).unwrap(), [own, r"D:\Games\frankenstein.exe", "frankenstein.exe"]);
+        assert_eq!(exe_names(Some(own), &extra), ["frankenstein.exe", "frankenstein-game.exe"]); // --mb still registers basenames
     }
 
     #[test]
     fn driver_keys_use_dos_and_unc_paths_without_verbatim_prefixes() {
         for (input, expected) in [
-            (r"\\?\C:\Games ü\suspect-native.exe", r"C:\Games ü\suspect-native.exe"),
-            ("C:/Games ü/suspect-native.exe", r"C:\Games ü\suspect-native.exe"),
-            (r"\\?\UNC\server\share\suspect-native.exe", r"\\server\share\suspect-native.exe"),
-            ("//server/share/suspect-native.exe", r"\\server\share\suspect-native.exe"),
+            (r"\\?\C:\Games ü\frankenstein.exe", r"C:\Games ü\frankenstein.exe"),
+            ("C:/Games ü/frankenstein.exe", r"C:\Games ü\frankenstein.exe"),
+            (r"\\?\UNC\server\share\frankenstein.exe", r"\\server\share\frankenstein.exe"),
+            ("//server/share/frankenstein.exe", r"\\server\share\frankenstein.exe"),
             ("runner", "runner.exe"),
         ] {
             assert_eq!(lookup_name(input).unwrap(), expected);
         }
-        for invalid in [r"C:suspect-native.exe", r"\Games\suspect-native.exe", r"\\.\pipe\suspect", r"\\?\GLOBALROOT\Device\suspect", r"\\?\C:\Games.\suspect-native.exe", "foo\0bar.exe"] {
+        for invalid in [r"C:frankenstein.exe", r"\Games\frankenstein.exe", r"\\.\pipe\suspect", r"\\?\GLOBALROOT\Device\suspect", r"\\?\C:\Games.\frankenstein.exe", "foo\0bar.exe"] {
             assert!(lookup_name(invalid).is_err(), "{invalid:?}");
         }
     }
@@ -652,11 +653,11 @@ mod tests {
 
     #[test]
     fn the_effective_match_is_not_replaced_by_the_install_targets_match() {
-        let path = r"C:\Games\suspect-native.exe";
+        let path = r"C:\Games\frankenstein.exe";
         let app = |id, name: &str| MatchedApp { profile: std::ptr::without_provenance_mut(id), name: name.to_owned() };
         for (actual, bare, same) in [(1, 2, false), (2, 1, false), (1, 1, true), (0, 1, false), (1, 0, false), (0, 0, true)] {
             let (found, can_install) = effective_application(path, |key| {
-                let id = if key == path { actual } else { assert_eq!(key, "suspect-native.exe"); bare };
+                let id = if key == path { actual } else { assert_eq!(key, "frankenstein.exe"); bare };
                 Ok((id != 0).then(|| app(id, key)))
             }).unwrap();
             assert_eq!(found.as_ref().map(|a| a.name.as_str()), (actual != 0).then_some(path));

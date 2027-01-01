@@ -3,7 +3,7 @@
 //! this program) is loaded before the title starts. Ported from LarpCity's
 //! and Darner's `apps/suspect/src/mods.rs`. `SUSPECT_NATIVE_NO_MODS=1` turns the folders off.
 //!
-//! A `winmm.dll` proxy beside `suspect-native.exe`, one folder up from this program,
+//! A `winmm.dll` proxy beside `frankenstein.exe`, one folder up from this program,
 //! is loaded by its full path before them ([`load_winmm`]).
 //! `SUSPECT_NATIVE_HOST_NAME=<file name>` ([`host_name`]): the main module goes by that
 //! name while all of this loads.
@@ -120,22 +120,22 @@ fn load_folders(folders: Vec<Vec<PathBuf>>, mut load: impl FnMut(&Path) -> Resul
     }
 }
 
-/// The folder of this program's parts beside `suspect-native.exe` (`apps/suspect/src/native.rs`).
+/// The folder of this program's parts beside `frankenstein.exe` (`apps/suspect/src/native.rs`).
 const NATIVE: &str = "native";
 
-/// The folder `suspect-native.exe` is in: the one above `program`, this program's, if that is called [`NATIVE`]; else this program stands where it would.
+/// The folder `frankenstein.exe` is in: the one above `program`, this program's, if that is called [`NATIVE`]; else this program stands where it would.
 fn suspects(program: &Path) -> Option<&Path> {
     if program.file_name().is_some_and(|name| name.eq_ignore_ascii_case(NATIVE)) { program.parent() } else { Some(program) }
 }
 
-/// The folder `suspect-native.exe` is in.
+/// The folder `frankenstein.exe` is in.
 pub(crate) fn suspects_folder() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     suspects(exe.parent()?).map(Path::to_owned)
 }
 
 /// Where another maker's MFG Unlocker for the RTX 20 and 30 is looked for: `named` (`SUSPECT_NATIVE_MFG_UNLOCKER_DLL`) alone if that is set; else the folders `mfg`
-/// and `mfg-unlocker` in Darner's own folder `home`, beside `suspect-native.exe` (`program`) and above it, and `winmm.dll` beside it. (Darner's `mods.rs`.)
+/// and `mfg-unlocker` in Darner's own folder `home`, beside `frankenstein.exe` (`program`) and above it, and `winmm.dll` beside it. (Darner's `mods.rs`.)
 fn unlocker_places(named: Option<PathBuf>, home: Option<&Path>, program: Option<&Path>) -> Vec<PathBuf> {
     if let Some(named) = named {
         return vec![named];
@@ -169,7 +169,7 @@ pub(crate) fn load_unlocker(dll: &Path) {
     }
 }
 
-/// The folders mods are read from, in order, each once: `named` (`SUSPECT_NATIVE_MODS_DIR`); those Darner reads (`mods` in the folder above `suspect-native.exe`'s,
+/// The folders mods are read from, in order, each once: `named` (`SUSPECT_NATIVE_MODS_DIR`); those Darner reads (`mods` in the folder above `frankenstein.exe`'s,
 /// beside it, and in `%LOCALAPPDATA%\suspect`, that one only while no folder is named: it is another install's); and `mods` beside this program, whose folder is `program`.
 fn dirs_of(named: Option<PathBuf>, program: Option<&Path>, local: Option<&Path>) -> Vec<PathBuf> {
     let suspect = program.and_then(suspects);
@@ -184,15 +184,15 @@ fn dirs_of(named: Option<PathBuf>, program: Option<&Path>, local: Option<&Path>)
     dirs
 }
 
-/// Loads a `winmm.dll` that lies beside `suspect-native.exe`, if this program runs from the folder below it. (One beside this program is Windows' to load.)
+/// Loads a `winmm.dll` that lies beside `frankenstein.exe`, if this program runs from the folder below it. (One beside this program is Windows' to load.)
 fn load_winmm(program: &Path) {
     let Some(proxy) = suspects(program).filter(|&dir| dir != program).map(|dir| dir.join("winmm.dll")) else { return };
     if !proxy.is_file() || program.join("winmm.dll").is_file() {
         return;
     }
     match load_library(&proxy) {
-        Ok(()) => tracing::info!(path = %proxy.display(), "mods: the winmm.dll beside suspect-native.exe is loaded"),
-        Err(code) => tracing::warn!(path = %proxy.display(), error = code, "mods: the winmm.dll beside suspect-native.exe did not load"),
+        Ok(()) => tracing::info!(path = %proxy.display(), "mods: the winmm.dll beside frankenstein.exe is loaded"),
+        Err(code) => tracing::warn!(path = %proxy.display(), error = code, "mods: the winmm.dll beside frankenstein.exe did not load"),
     }
 }
 
@@ -212,7 +212,7 @@ pub fn load_mods() {
     let dirs = dirs_of(folder("SUSPECT_NATIVE_MODS_DIR"), program.as_deref(), folder("LOCALAPPDATA").as_deref());
     let there: Vec<String> = dirs.iter().filter(|dir| dir.is_dir()).map(|dir| dir.display().to_string()).collect();
     tracing::info!("mods: folders read: {}", if there.is_empty() { "none is there".to_owned() } else { there.join(", ") });
-    // (Files a mod names without a folder are beside `suspect-native.exe` too, where a start without this program looks for them. Nothing of ours is named so.)
+    // (Files a mod names without a folder are beside `frankenstein.exe` too, where a start without this program looks for them. Nothing of ours is named so.)
     if let Some(suspects) = suspects.filter(|_| !there.is_empty())
         && let Err(e) = std::env::set_current_dir(&suspects)
     {
@@ -256,7 +256,7 @@ mod tests {
         let local = Path::new("L");
         let below = dirs_of(None, Some(Path::new("root/bin/native")), Some(local));
         assert_eq!(below, ["root/mods", "root/bin/mods", "L/suspect-native/mods", "root/bin/native/mods"].map(PathBuf::from));
-        // Where `suspect-native.exe` would be: beside it is its own, once. With a folder named, the one of Darner's own install is not read.
+        // Where `frankenstein.exe` would be: beside it is its own, once. With a folder named, the one of Darner's own install is not read.
         let beside = dirs_of(Some("mine".into()), Some(Path::new("root/bin")), Some(local));
         assert_eq!(beside, ["mine", "root/mods", "root/bin/mods"].map(PathBuf::from));
         assert!(dirs_of(None, None, None).is_empty());

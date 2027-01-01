@@ -1,16 +1,16 @@
 //! The game as a Windows program of its own (`native/`, from Hustler by CoinTosser, GPL-3.0-or-later): a start without arguments makes that program
 //! from the player's own copy of the game and starts it.
 //!
-//! All of it lies in the folder `native` beside `suspect-native.exe`, and a player is given `suspect-native.exe` alone:
+//! All of it lies in the folder `native` beside `frankenstein.exe`, and a player is given `frankenstein.exe` alone:
 //!
-//! - `suspect_native.dll`, `suspect-native-maker.exe` and Microsoft's `D3D12\D3D12Core.dll` are carried and written there ([`parts`]);
+//! - `frankenstein.dll`, `frankenstein-maker.exe` and Microsoft's `D3D12\D3D12Core.dll` are carried and written there ([`parts`]);
 //! - `render.pack` is made there once from the game's files ([`making`]);
 //! - `render.woven.pack` and `render.packed.pack` are made there on NVIDIA's cards: quicker forms of some of its programs ([`making::steps`]);
 //! - `render.raw.pack` is made there for players who want raw reflections (`rr_raw`), beside the other, which stays as it is ([`raw`]);
-//! - `render.pipelines`, the list of the engine's pipelines, is no part of the game's files: only the game having run says it. `suspect-native.exe` carries one,
+//! - `render.pipelines`, the list of the engine's pipelines, is no part of the game's files: only the game having run says it. `frankenstein.exe` carries one,
 //!   and it is joined with what the engine created here ([`making::list`]), so a first start has everything made before play ([`prepare`]). A build
 //!   without that list does without: before play only what needs none is made, and the rest once the first session is over;
-//! - `suspect-native.exe`, the game's program, is made by `suspect-native-maker.exe` at every start that finds another version of it;
+//! - `frankenstein-game.exe`, the game's program, is made by `frankenstein-maker.exe` at every start that finds another version of it;
 //! - what this card's driver makes of the pipelines goes into the cache folder before the first play ([`prepare`]).
 //!
 //! Where any of this cannot be, the game does not start, and the player is told why.
@@ -35,7 +35,9 @@ const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f7165042
 /// Its file.
 const GAME: &str = "game_scarlett_master.exe";
 /// The program made: NVIDIA's profile goes by this name.
-const PROGRAM: &str = "suspect-native.exe";
+const PROGRAM: &str = "frankenstein-game.exe";
+/// What earlier versions put there, the game's program first: it goes once ours is made.
+const BEFORE: [&str; 3] = ["suspect-native.exe", "suspect_native.dll", "suspect-native-maker.exe"];
 /// What the program's log says once all of ours is in place, and how long a start may take to get there.
 const BEGINS: &str = "everything is in place; the game begins";
 const START: Duration = Duration::from_secs(90);
@@ -61,7 +63,7 @@ pub(crate) fn start(game: &Path, console: Option<crate::Console>, log: Option<&P
     let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_owned())).context("this program's folder")?;
     let folder = beside.join("native");
     if parts::PARTS.is_empty() && !folder.is_dir() {
-        bail!("this build of suspect-native.exe was made without the game's Windows program");
+        bail!("this build of frankenstein.exe was made without the game's Windows program");
     }
     // (It runs in that folder, where the way to the game from here leads elsewhere.)
     let game = &std::path::absolute(game).unwrap_or_else(|_| game.to_owned());
@@ -119,6 +121,10 @@ pub(crate) fn is_on(asked: Option<&str>, kept: Option<&str>) -> bool {
 
 fn native(game: &Path, console: Option<crate::Console>, beside: &Path, folder: &Path, log: Option<&Path>, threads: usize, cvv: bool) -> Result<()> {
     let program = folder.join(PROGRAM);
+    // (Two games would write over each other's saves.)
+    if runs(&folder.join(BEFORE[0])) {
+        bail!("the game is running already, started by an earlier version: close it first");
+    }
     let build = blake3::hash(&std::fs::read(game).with_context(|| format!("reading {}", game.display()))?).to_hex();
     if build.as_str() != BUILD {
         bail!("this is another version of the game than the native program is for (its BLAKE3 is {build})");
@@ -174,6 +180,9 @@ fn native(game: &Path, console: Option<crate::Console>, beside: &Path, folder: &
             .context("making the game's Windows program")?;
         if !made.status.success() {
             bail!("the game's Windows program was not made: {}", String::from_utf8_lossy(&made.stderr).trim());
+        }
+        for old in BEFORE {
+            let _ = std::fs::remove_file(folder.join(old));
         }
     }
     // (A game that runs already has read its settings, and may write them.)
@@ -554,9 +563,9 @@ mod tests {
         let why = watch(ends("1"), Some(&log), &at.0).unwrap_err().to_string();
         assert!(why.starts_with("the game ended while starting: there is no card (its log: "), "{why}");
         watch(ends("0"), Some(&log), &at.0).unwrap();
-        std::fs::write(&log, "INFO one\nERROR suspect_pc::system::ending: the game ends here: a crash at suspect-native.exe+0x12\nINFO gone\n").unwrap();
+        std::fs::write(&log, "INFO one\nERROR suspect_pc::system::ending: the game ends here: a crash at frankenstein-game.exe+0x12\nINFO gone\n").unwrap();
         let why = watch(ends("1"), Some(&log), &at.0).unwrap_err().to_string();
-        assert!(why.starts_with("the game ended while starting: a crash at suspect-native.exe+0x12 (its log: "), "{why}");
+        assert!(why.starts_with("the game ended while starting: a crash at frankenstein-game.exe+0x12 (its log: "), "{why}");
         assert!(watch(ends("3"), None, &at.0).unwrap_err().to_string().contains('3'));
         // Without that log: the one beside the program, or that there is none.
         let none = at.0.join("none.log");

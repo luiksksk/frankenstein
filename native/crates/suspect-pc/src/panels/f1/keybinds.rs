@@ -118,7 +118,7 @@ pub(super) fn render(p: &Preset) -> String {
     let author = header_text(&p.author);
     let suspect = header_text(&p.suspect);
     let mut out = String::new();
-    out.push_str("; Suspect keybind preset (mouse & keyboard)\n");
+    out.push_str("; Frankenstein keybind preset (mouse & keyboard)\n");
     out.push_str(&format!("; name: {name}\n"));
     out.push_str(&format!("; author: {}\n", if author.is_empty() { "-" } else { &author }));
     out.push_str(&format!("; build: {suspect}\n"));

@@ -28,7 +28,7 @@ fn folder() -> Option<PathBuf> {
 fn folder_for(set: Option<&str>, profile: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     match set.map(str::trim).unwrap_or_default() {
         "" | "suspect" => home.map(|home| home.join("screenshots")),
-        "pictures" => profile.map(|own| own.join("Pictures").join("Suspect")),
+        "pictures" => profile.map(|own| own.join("Pictures").join("Frankenstein")),
         "captures" => profile.map(|own| own.join("Videos").join("Captures")),
         path => Some(PathBuf::from(path)),
     }
@@ -36,7 +36,7 @@ fn folder_for(set: Option<&str>, profile: Option<PathBuf>, home: Option<PathBuf>
 
 /// A name nothing in `folder` has yet, for a picture taken at `time`.
 fn name(folder: &Path, time: &str) -> Option<PathBuf> {
-    let of = |n| folder.join(if n == 0 { format!("Suspect_{time}.png") } else { format!("Suspect_{time}_{n}.png") });
+    let of = |n| folder.join(if n == 0 { format!("Frankenstein_{time}.png") } else { format!("Frankenstein_{time}_{n}.png") });
     (0..1000).map(of).find(|path| !path.exists())
 }
 
@@ -189,7 +189,7 @@ mod tests {
     fn it_goes_where_suspects_go() {
         let of = |set| folder_for(set, Some("U".into()), Some("H".into())).unwrap();
         assert_eq!([of(None), of(Some(" ")), of(Some("suspect"))], [(); 3].map(|()| Path::new("H").join("screenshots")));
-        assert_eq!(of(Some("pictures")), Path::new("U").join("Pictures").join("Suspect"));
+        assert_eq!(of(Some("pictures")), Path::new("U").join("Pictures").join("Frankenstein"));
         assert_eq!(of(Some("captures")), Path::new("U").join("Videos").join("Captures"));
         assert_eq!(of(Some(r"D:\Shots")), Path::new(r"D:\Shots"));
         assert_eq!(folder_for(None, Some("U".into()), None), None);
@@ -198,8 +198,8 @@ mod tests {
     #[test]
     fn the_game_gets_a_name_that_ends() {
         assert_eq!((size_of::<Shot>(), std::mem::offset_of!(Shot, formats)), (252, 250));
-        let shot = Shot::of(&Path::new("H").join("Suspect_1.png"));
-        assert_eq!((&shot.name[..14], shot.formats), (&b"Suspect_1.png\0"[..], 1));
+        let shot = Shot::of(&Path::new("H").join("Frankenstein_1.png"));
+        assert_eq!((&shot.name[..19], shot.formats), (&b"Frankenstein_1.png\0"[..], 1));
         let long = Shot::of(Path::new(&"x".repeat(400)));
         assert_eq!((long.name[248], long.name[249]), (b'x', 0));
     }
@@ -209,9 +209,9 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("hustler-shots-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let first = name(&folder, "2026-12-17_16-35-12").unwrap();
-        assert_eq!(first.file_name().unwrap(), "Suspect_2026-12-17_16-35-12.png");
+        assert_eq!(first.file_name().unwrap(), "Frankenstein_2026-12-17_16-35-12.png");
         std::fs::write(&first, b"").unwrap();
-        assert_eq!(name(&folder, "2026-12-17_16-35-12").unwrap().file_name().unwrap(), "Suspect_2026-12-17_16-35-12_1.png");
+        assert_eq!(name(&folder, "2026-12-17_16-35-12").unwrap().file_name().unwrap(), "Frankenstein_2026-12-17_16-35-12_1.png");
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(time().len(), 19);
     }

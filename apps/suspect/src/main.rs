@@ -62,7 +62,7 @@ static HEAP: suspect_gpu::Counting<mimalloc::MiMalloc> = suspect_gpu::Counting(m
 
 #[derive(Parser)]
 #[command(
-    name = "suspect-native",
+    name = "frankenstein",
     version = header::build_name(),
     about = "Make a Windows program from an Xbox Series title and start it"
 )]
@@ -167,7 +167,7 @@ enum Command {
         /// A list of created pipelines (default: those in this PC's pipelines folder).
         #[arg(long)]
         from: Vec<PathBuf>,
-        /// The title's executable (default: beside suspect-native.exe, else in `SUSPECT_NATIVE_GAME_DIR`).
+        /// The title's executable (default: beside frankenstein.exe, else in `SUSPECT_NATIVE_GAME_DIR`).
         #[arg(long)]
         game: Option<PathBuf>,
         /// A ready list: say how many of its entries match, differ and are missing.
@@ -414,7 +414,7 @@ fn play(played: &Played, log: Option<&std::path::Path>) -> Result<()> {
         native::start(&played.game, played.console, log)
     };
     #[cfg(not(windows))]
-    let came: Result<()> = Err(anyhow::anyhow!("the game is a Windows program: start suspect-native.exe through Wine or Proton"));
+    let came: Result<()> = Err(anyhow::anyhow!("the game is a Windows program: start frankenstein.exe through Wine or Proton"));
     came.map_err(|why| NotStarted(not_started(&format!("{why:#}"), log)).into())
 }
 

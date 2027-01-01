@@ -292,7 +292,7 @@ pub(crate) fn give_up(why: &str) {
     }
 }
 
-/// `suspect-native.exe` as it was started: it knows how to fetch Intel's files.
+/// `frankenstein.exe` as it was started: it knows how to fetch Intel's files.
 fn launcher() -> Option<PathBuf> {
     std::env::var_os("SUSPECT_NATIVE_LAUNCHER").map(PathBuf::from).filter(|exe| exe.is_file())
 }

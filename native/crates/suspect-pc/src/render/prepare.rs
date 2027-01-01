@@ -47,7 +47,7 @@ use crate::system::{gone, log_beside, roomy};
 
 /// So many threads do it (1: all of the processor's but two), and then the process ends.
 const COMPILES: &str = "SUSPECT_NATIVE_PC_RENDER_COMPILE";
-/// `0`: the start does not look whether something is missing. `later: <why>`: nor does it, for suspect-native.exe did just before; the starts after it that
+/// `0`: the start does not look whether something is missing. `later: <why>`: nor does it, for frankenstein.exe did just before; the starts after it that
 /// the menu makes have that too, but for one that is to look ([`begins_again`]).
 const LOOKS: &str = "SUSPECT_NATIVE_PC_RENDER_PREPARE";
 /// For the process that compiles: handles of the sheet and of the game's process.
@@ -144,7 +144,7 @@ pub(crate) fn begins_again(places: &Places) {
         // SAFETY: as above.
         unsafe { std::env::remove_var(LOOKS) };
     }
-    // (What suspect-native.exe wrote down of it beside this program: if the player waits for nothing now, its next start has to look, too.)
+    // (What frankenstein.exe wrote down of it beside this program: if the player waits for nothing now, its next start has to look, too.)
     if let Some(note) = std::env::current_exe().ok().and_then(|own| Some(own.parent()?.join(DONE))) {
         let _ = std::fs::remove_file(note);
     }
@@ -157,7 +157,7 @@ pub(crate) fn begins_again(places: &Places) {
 /// `apps/suspect`'s note that everything is made (its `native/prepare.rs` has the same name).
 const DONE: &str = "prepared.txt";
 
-/// Why suspect-native.exe, which has just looked, wants no other look in this start.
+/// Why frankenstein.exe, which has just looked, wants no other look in this start.
 fn not_now(asked: &str) -> Option<&str> {
     asked.trim().strip_prefix("later:").map(str::trim)
 }

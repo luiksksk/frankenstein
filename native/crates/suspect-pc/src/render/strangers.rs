@@ -90,10 +90,10 @@ mod tests {
 
     #[test]
     fn a_library_put_beside_the_game_is_named_and_nvidias_own_are_not() {
-        let own = Path::new(r"D:\Game\native\suspect-native.exe");
+        let own = Path::new(r"D:\Game\native\frankenstein-game.exe");
         let all = || {
             [
-                r"D:\Game\native\suspect-native.exe",
+                r"D:\Game\native\frankenstein-game.exe",
                 r"C:\WINDOWS\System32\dxgi.dll",
                 r"C:\Windows\System32\DriverStore\FileRepository\nv\_nvngx.dll",
                 r"D:\Game\native\version.dll",
@@ -119,7 +119,7 @@ mod tests {
     fn no_more_than_so_many_are_named() {
         let many = (0..500).map(|n| PathBuf::from(format!(r"D:\x\{n}.dll"))).collect();
         let mut seen = HashSet::new();
-        assert_eq!(strangers(many, Path::new(r"C:\Windows"), Path::new(r"D:\suspect-native.exe"), &mut seen, |_| false).len(), MOST);
+        assert_eq!(strangers(many, Path::new(r"C:\Windows"), Path::new(r"D:\frankenstein-game.exe"), &mut seen, |_| false).len(), MOST);
     }
 
     #[test]

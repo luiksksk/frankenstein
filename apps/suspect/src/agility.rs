@@ -11,7 +11,7 @@
 //! With the exports and no such folder the loader makes no device, so the
 //! two files (the package `Microsoft.Direct3D.D3D12` on nuget.org, its
 //! `build/native/bin/x64`; both redistributable) go into `D3D12\` beside
-//! `suspect-native.exe`. vkd3d-proton reads neither export.
+//! `frankenstein.exe`. vkd3d-proton reads neither export.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -43,7 +43,7 @@ pub fn choose() {
     let bytes = core.as_ref().and_then(|c| std::fs::read(c).ok());
     let (version, why) = match (off, bytes.as_deref().map(agility_version)) {
         (true, _) => (os_runtime(), "SUSPECT_NATIVE_AGILITY=0"),
-        (false, None) => (os_runtime(), "no D3D12\\D3D12Core.dll beside suspect-native.exe"),
+        (false, None) => (os_runtime(), "no D3D12\\D3D12Core.dll beside frankenstein.exe"),
         (false, Some(None)) => (os_runtime(), "D3D12\\D3D12Core.dll is no Agility SDK runtime"),
         (false, Some(Some(620))) => return,
         (false, Some(Some(v))) => (v, "the version of D3D12\\D3D12Core.dll"),
@@ -284,7 +284,7 @@ mod bundled {
 /// Writes the carried `D3D12Core.dll` (and its license) to `D3D12\` beside the
 /// program, before `d3d12.dll` is loaded, where none is there or the one there is
 /// older. Windows' own runtime on older Windows has no enhanced barriers, which the
-/// host needs: a player with only `suspect-native.exe` then had no device at all (2026-12-10,
+/// host needs: a player with only `frankenstein.exe` then had no device at all (2026-12-10,
 /// Windows build 22000, runtime 5). An older one (1.614, copied from an earlier
 /// Darner folder) made Windows refuse Direct3D 12 (0x887E0003) even asked for its own
 /// version: it and its debug layer are renamed `*.<version>.old` and ours written. A

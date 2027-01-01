@@ -567,7 +567,7 @@ pub(super) const STARTS: &[Start] = &[
     Start {
         key: "pc_controls",
         store: Store::Menu,
-        values: &[("truekeys", "TrueKeys"), ("suspect", "Suspect")],
+        values: &[("truekeys", "TrueKeys"), ("suspect", "Frankenstein")],
         first: Some("SUSPECT_NATIVE_PC_CONTROLS"),
     },
     Start { key: "preload_workers", store: Store::Menu, values: PRELOAD_WORKERS, first: Some("SUSPECT_NATIVE_PRELOAD_JOBS") },
@@ -1462,7 +1462,7 @@ unsafe extern "system" {
 }
 
 /// Runs `suspect nv-profile --mb <mb>` as Administrator (Windows asks first)
-/// for suspect-native.exe and the title's executable. True if it was started.
+/// for frankenstein.exe and the title's executable. True if it was started.
 pub(super) fn set_heap(mb: u32) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     // (The profile is this program's own, by its name.)

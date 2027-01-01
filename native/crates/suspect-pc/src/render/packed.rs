@@ -1,7 +1,7 @@
 //! Mesh and pixel programs that pass the console's 16-bit values two to a dword, as the console does.
 //!
 //! In the pack each such value is a component of 32 bits of its own. NVIDIA's cards keep room for every component a mesh program declares, for as long as
-//! its triangles are drawn; packed, these take half of it. `suspect-native.exe` makes the packed forms of the mesh programs that have such values, and of
+//! its triangles are drawn; packed, these take half of it. `frankenstein.exe` makes the packed forms of the mesh programs that have such values, and of
 //! the pixel programs behind them, in a file beside the pack ([`FILE`], `make-pack --packed`): the pack stays as it is.
 //!
 //! A pair of programs is packed as a whole or not at all, when its pipeline is made (`Recipe::packed` in [`super::pipelines`]):

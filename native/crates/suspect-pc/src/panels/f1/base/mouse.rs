@@ -834,7 +834,7 @@ impl Profile {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Profile::Suspect => "Suspect (default)",
+            Profile::Suspect => "Frankenstein (default)",
             Profile::Modern => "Modern PC",
             Profile::Classic => "Classic PC",
             Profile::Custom => "Custom",

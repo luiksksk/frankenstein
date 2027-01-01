@@ -10,10 +10,11 @@
 //! * A target is one as long as it is bound ([`Tracker::bind`]): the next draw into something else, a dispatch or a copy takes it back to
 //!   what the engine said of it. So the engine's own barriers for its targets are not needed, and neither is its book-keeping of them.
 //!
-//! What a barrier waits for is everything in front of it: the engine's own lists do that too where it counts (its caches are flushed whole),
-//! and it is right for every case. It costs this card 1 us, and no less with fewer stages. What does count is that a texture's barrier says
-//! exactly what is done in the layout it is written in ([`Layout::uses`]): "anything by anybody" on both sides took 2.6 us instead of a half
-//! (measured in `barriers_cost.rs`), and there are some hundred in a frame.
+//! What a barrier waits for is everything in front of it, which is right for every case; or, between two draws or dispatches of the engine's, what
+//! the engine says ([`super::waits`], where that is asked for). On an idle card both cost 1 us; where there is work, a wait for everything keeps the
+//! card from doing side by side what has nothing to do with each other. Around commands of our own it is always everything. What counts on an idle
+//! card too is that a texture's barrier says exactly what is done in the layout it is written in ([`Layout::uses`]): "anything by anybody" on both
+//! sides took 2.6 us instead of a half (measured in `barriers_cost.rs`), and there are some hundred in a frame.
 use std::sync::Arc;
 
 use windows::Win32::Graphics::Direct3D12::*;
@@ -21,6 +22,7 @@ use windows::Win32::Graphics::Direct3D12::*;
 use super::decode::Part;
 use super::fast::Map;
 use super::textures::{Tex, Twins};
+use super::waits::{EVERYTHING, MOST, Wait, Waits};
 
 /// A layout a texture of ours can have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -292,24 +294,18 @@ fn barrier(resource: usize, near: bool, from: Layout, to: Layout, range: Option<
     }
 }
 
-/// One call's barriers: everything written so far is seen (`memory`), and these layouts change.
-fn put(list: &ID3D12GraphicsCommandList7, memory: bool, textures: &[D3D12_TEXTURE_BARRIER]) -> bool {
-    if !memory && textures.is_empty() {
+/// One call's barriers: these waits, and these layouts change.
+fn put(list: &ID3D12GraphicsCommandList7, waits: &[D3D12_GLOBAL_BARRIER], textures: &[D3D12_TEXTURE_BARRIER]) -> bool {
+    if waits.is_empty() && textures.is_empty() {
         return false;
     }
-    let all = D3D12_GLOBAL_BARRIER {
-        SyncBefore: D3D12_BARRIER_SYNC_ALL,
-        SyncAfter: D3D12_BARRIER_SYNC_ALL,
-        AccessBefore: D3D12_BARRIER_ACCESS_COMMON,
-        AccessAfter: D3D12_BARRIER_ACCESS_COMMON,
-    };
     let group = |kind, n, anonymous| D3D12_BARRIER_GROUP { Type: kind, NumBarriers: n, Anonymous: anonymous };
-    let global = group(D3D12_BARRIER_TYPE_GLOBAL, 1, D3D12_BARRIER_GROUP_0 { pGlobalBarriers: &all });
+    let global = group(D3D12_BARRIER_TYPE_GLOBAL, waits.len() as u32, D3D12_BARRIER_GROUP_0 { pGlobalBarriers: waits.as_ptr() });
     let texture = group(D3D12_BARRIER_TYPE_TEXTURE, textures.len() as u32, D3D12_BARRIER_GROUP_0 { pTextureBarriers: textures.as_ptr() });
     let groups = [global, texture];
     // SAFETY: the arrays live for the call, the textures in the tracker's states.
     unsafe {
-        match (memory, !textures.is_empty()) {
+        match (!waits.is_empty(), !textures.is_empty()) {
             (true, true) => super::older::barrier(list, &groups),
             (true, false) => super::older::barrier(list, &groups[..1]),
             (false, true) => super::older::barrier(list, &groups[1..]),
@@ -325,7 +321,7 @@ pub(crate) fn lay_open(list: &ID3D12GraphicsCommandList7, tex: &Tex, open: bool)
         return;
     }
     let (from, to) = if open { (Layout::Home, Layout::Open) } else { (Layout::Open, Layout::Home) };
-    put(list, false, &[barrier(windows::core::Interface::as_raw(&tex.resource) as usize, true, from, to, None)]);
+    put(list, &[], &[barrier(windows::core::Interface::as_raw(&tex.resource) as usize, true, from, to, None)]);
 }
 
 /// Copies the parts of a texture whose twins take over, or give back.
@@ -402,6 +398,8 @@ impl Change {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Counts {
     pub(crate) emitted: u64,
+    /// Those that wait for no more than the engine says ([`Tracker::wait`]).
+    pub(crate) exact: u64,
     pub(crate) textures: u64,
     pub(crate) entered: u64,
     /// Parts of depth textures copied to what shaders write, or back.
@@ -416,8 +414,10 @@ pub(crate) struct Tracker {
     /// The bound targets are in their layouts.
     settled: bool,
     pending: Pending,
-    /// What was written before must be seen by what comes.
+    /// What was written before must be seen by what comes, whatever either is.
     memory: bool,
+    /// The waits the engine said itself, beside that.
+    waits: Waits,
     /// Scratch lists of barriers, kept between emits.
     before: Vec<D3D12_TEXTURE_BARRIER>,
     after: Vec<D3D12_TEXTURE_BARRIER>,
@@ -495,6 +495,11 @@ impl Tracker {
     /// What was written before is seen by what comes.
     pub(crate) fn memory(&mut self) {
         self.memory = true;
+    }
+
+    /// The engine says what waits for what.
+    pub(crate) fn wait(&mut self, w: Wait) {
+        self.waits.add(w);
     }
 
     /// The next draw's targets. (Told again for every draw: nothing to do as long as they are the same and nothing moved them.)
@@ -618,6 +623,7 @@ impl Tracker {
         self.pending.before.clear();
         self.pending.batch = 0;
         self.memory = false;
+        self.waits.clear();
     }
 
     /// The first part of a texture that shaders write as things stand now. (Of depth they write something else: [`Twins`].)
@@ -701,17 +707,23 @@ impl Tracker {
 
     /// Whether [`Self::emit`] would put anything into the list.
     pub(crate) fn waits(&self) -> bool {
-        self.memory || !self.pending.changes.is_empty() || !self.copied.is_empty()
+        self.memory || !self.waits.none() || !self.pending.changes.is_empty() || !self.copied.is_empty()
     }
 
-    /// Puts the barriers that wait into the list.
+    /// Puts the barriers that wait into the list, in front of a command of our own: what the engine said of what comes is not said of that.
     pub(crate) fn emit(&mut self, list: &ID3D12GraphicsCommandList7) {
+        self.memory |= !self.waits.none();
+        self.emit_said(list);
+    }
+
+    /// The same in front of the engine's own draw or dispatch.
+    pub(crate) fn emit_said(&mut self, list: &ID3D12GraphicsCommandList7) {
         self.changed(list);
         if self.copied.is_empty() {
             return;
         }
         let mut all = std::mem::take(&mut self.copied);
-        put(list, true, &[]);
+        put(list, &EVERYTHING, &[]);
         for t in &all {
             let Some((_, other)) = &t.other else { continue };
             let raw = |r: &ID3D12Resource| windows::core::Interface::as_raw(r) as usize;
@@ -720,7 +732,7 @@ impl Tracker {
             let home = |i: &usize| state.is_none_or(|s| s.now[*i] == Layout::Home);
             show_elsewhere(list, raw(&t.resource), raw(other), (0..shape(t).iter().product::<u32>() as usize).filter(home));
         }
-        put(list, true, &[]);
+        put(list, &EVERYTHING, &[]);
         all.clear();
         self.copied = all;
     }
@@ -729,9 +741,13 @@ impl Tracker {
         if settles() {
             self.settle();
         }
+        let mut room = [D3D12_GLOBAL_BARRIER::default(); MOST];
+        let waits = if self.memory { &EVERYTHING } else { self.waits.api(&mut room) };
+        self.counts.exact += u64::from(!self.memory && !waits.is_empty());
+        self.waits.clear();
         if self.pending.changes.is_empty() {
-            if self.memory {
-                self.counts.emitted += u64::from(put(list, true, &[]));
+            if !waits.is_empty() {
+                self.counts.emitted += u64::from(put(list, waits, &[]));
                 self.memory = false;
                 self.pending.before.clear();
                 self.pending.batch = 0;
@@ -770,17 +786,18 @@ impl Tracker {
             }
             let hands = of.iter().filter(|c| c.hands_over()).count() as u64;
             let shown = of.iter().any(Change::shows_elsewhere);
-            self.counts.emitted += u64::from(put(list, self.memory && n == 0 || hands != 0 || shown, &before));
+            let waits = if hands != 0 || shown { &EVERYTHING } else if n == 0 { waits } else { &[] };
+            self.counts.emitted += u64::from(put(list, waits, &before));
             for c in of.iter().filter(|c| c.shows_elsewhere()) {
                 show_elsewhere(list, c.resource, c.other, c.parts().each(c.of[0], c.of[1]));
             }
             if shown && hands == 0 {
-                self.counts.emitted += u64::from(put(list, true, &[]));
+                self.counts.emitted += u64::from(put(list, &EVERYTHING, &[]));
             }
             if hands != 0 {
                 of.iter().filter(|c| c.hands_over()).for_each(|c| hand_over(list, c));
                 self.counts.handed += hands;
-                self.counts.emitted += u64::from(put(list, true, &after));
+                self.counts.emitted += u64::from(put(list, &EVERYTHING, &after));
             }
         }
         self.before = before;

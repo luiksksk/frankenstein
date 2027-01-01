@@ -48,6 +48,7 @@ use super::targets::Targets;
 use super::textures::{Shape, Tex, Textures};
 use super::work;
 use super::decode::BufferView;
+use super::waits::{self, Wait};
 use super::views::{BLOCK, Blocks, Mapped, NULL, RawView, SYSTEM, TITLE, Views, WORDS, short_word};
 use crate::d3d::err;
 use crate::title::get;
@@ -92,10 +93,12 @@ pub(crate) struct Open {
 pub(crate) enum Said {
     /// It wants a texture in a state for the first time in its segment (`written`: shaders write it).
     First { object: usize, range: [u16; 3], written: bool },
-    /// A barrier: the layouts before and after, the texture, the part.
-    Texture { layouts: [u32; 2], object: usize, sub: [u32; 6] },
-    /// Buffers, or all memory: what was written must be seen.
-    Memory,
+    /// A barrier: what waits for what, the layouts before and after, the texture, the part.
+    Texture { sync: [u32; 2], access: [u32; 2], layouts: [u32; 2], object: usize, sub: [u32; 6] },
+    /// Of a buffer: what waits for what.
+    Memory { sync: [u32; 2], access: [u32; 2] },
+    /// All memory: what was written must be seen.
+    Everything,
 }
 
 /// What the engine says outside a draw or dispatch of ours, from inside functions of its own that a recorder calls or that call one: it is
@@ -129,13 +132,21 @@ pub(crate) unsafe fn waiting(b: usize, said: &mut Vec<Said>) {
         for g in 0..groups as usize {
             let group = b + block::GROUPS + 16 * g;
             let (kind, count, records) = (get::<u32>(group), get::<u32>(group + 4), get::<usize>(group + 8));
-            if kind != 1 {
-                said.push(Said::Memory);
-                continue;
-            }
+            let len = match kind {
+                1 => 64,
+                2 if records != 0 => 40,
+                _ => {
+                    said.push(Said::Everything);
+                    continue;
+                }
+            };
             said.extend((0..count as usize).map(|i| {
-                let record = records + 64 * i;
-                Said::Texture { layouts: get(record + 16), object: get(record + 24), sub: get(record + 32) }
+                let record = records + len * i;
+                let (sync, access) = (get(record), get(record + 8));
+                if kind == 2 {
+                    return Said::Memory { sync, access };
+                }
+                Said::Texture { sync, access, layouts: get(record + 16), object: get(record + 24), sub: get(record + 32) }
             }));
         }
         ((b + block::GROUP_COUNT) as *mut [u64; 2]).write([0; 2]);
@@ -217,6 +228,7 @@ macro_rules! counts {
 counts! {
     /// Calls with barriers, the layouts they change, and of those what a list began with and what copies did.
     barriers,
+    exact,
     changes,
     entered,
     handed,
@@ -482,8 +494,9 @@ impl Renderer {
             n(&self.pieces.most),
             n(&self.pieces.over),
         ) + &format!(
-            "; {} barriers with {} changes of layouts ({} at the beginning of a list, {} by a copy)",
+            "; {} barriers ({} exact) with {} changes of layouts ({} at the beginning of a list, {} by a copy)",
             n(&c.barriers),
+            n(&c.exact),
             n(&c.changes),
             n(&c.entered),
             n(&c.handed)
@@ -532,6 +545,10 @@ const MAKES_BLOCKS: [u64; 8] = [
 fn waits_for_blocks([compute, _, pixel]: [Option<u64>; 3], dispatch: bool) -> bool {
     if dispatch { compute.is_some_and(|hash| MAKES_BLOCKS.contains(&hash)) } else { pixel == Some(PAINTS_A_TILE) }
 }
+
+/// The program that sums the histogram the exposure comes from. The one in front of it (`d511f57ab09c0a90`) empties that, and the engine says no wait
+/// between them: a card that runs both at once empties it behind the sums. Tequila's (`render/recorder.rs`), GPL-3.0-or-later.
+const EXPOSURE_SUMS: u64 = 0x214c_ae4f_6e1e_f745;
 
 /// The kinds of the work before a run's draws ([`clock`]).
 const COUNTS: u64 = 0xf1a7 << 40;
@@ -666,6 +683,8 @@ pub(crate) struct Recorder {
     /// The engine's block of the context's queue.
     block: usize,
     compute_queue: bool,
+    /// The engine's waits are given on as it says them ([`waits::exact`]).
+    exact: bool,
     /// The engine's list `open` was begun for is closed, but its segment goes on: so does ours, which runs in front of the next one.
     loose: bool,
     open: Option<Open>,
@@ -765,6 +784,7 @@ impl Recorder {
             ctx,
             block: ctx + if compute_queue { engine::COMPUTE_BLOCK } else { engine::GRAPHICS_BLOCK },
             compute_queue,
+            exact: waits::exact(),
             loose: false,
             open: None,
             token: 0,
@@ -852,6 +872,7 @@ impl Recorder {
     pub(super) fn tell(&mut self) {
         let c = std::mem::take(&mut self.tracker.counts);
         self.tally.barriers += c.emitted;
+        self.tally.exact += c.exact;
         self.tally.changes += c.textures;
         self.tally.entered += c.entered;
         self.tally.handed += c.handed;
@@ -1172,21 +1193,32 @@ impl Recorder {
         for s in said.drain(..) {
             match s {
                 Said::First { object, range, written } => self.first_use(object, range, written),
-                Said::Texture { layouts, object, sub } => self.texture_barrier(layouts, object, sub),
-                Said::Memory => self.tracker.memory(),
+                Said::Texture { sync, access, layouts, object, sub } => self.texture_barrier([sync, access], layouts, object, sub),
+                Said::Memory { sync, access } => {
+                    if let Some(w) = Wait::of(sync, access) {
+                        self.wait(w);
+                    }
+                }
+                Said::Everything => self.tracker.memory(),
             }
         }
         self.said = said;
     }
 
-    /// One texture barrier of the engine's: its layouts before and after, the texture, the part.
-    pub(crate) fn texture_barrier(&mut self, layouts: [u32; 2], object: usize, sub: [u32; 6]) {
+    /// What comes waits for what was before it.
+    fn wait(&mut self, w: Wait) {
+        // (What a compute queue knows no word for is not worth telling apart.)
+        if self.exact && !self.compute_queue { self.tracker.wait(w) } else { self.tracker.memory() }
+    }
+
+    /// One texture barrier of the engine's: what waits for what, its layouts before and after, the texture, the part.
+    pub(crate) fn texture_barrier(&mut self, [sync, access]: [[u32; 2]; 2], layouts: [u32; 2], object: usize, sub: [u32; 6]) {
         const WRITTEN: u32 = 3;
         let [before, after] = layouts;
         // What a copy or shaders wrote, without a change of our layout to wait for it. And what a copy is to write: the texture stays at home for that, and
         // who read it so far has to be through with it.
         if matches!(before, WRITTEN | 8 | 10) || matches!(after, 8 | 10) {
-            self.tracker.memory();
+            self.wait(Wait::of(sync, access).unwrap_or(Wait::FULL));
         }
         if let Some(tex) = self.r.texture(object, after == WRITTEN) {
             // (Targets become ones when they are bound.)
@@ -1299,7 +1331,7 @@ impl Recorder {
             if waits_for_windows(self.hashes()[2], work) || waits_for_blocks(self.hashes(), false) || self.program.as_ref().is_some_and(|(_, program)| program.in_turn) {
                 self.tracker.memory();
             }
-            self.tracker.emit(&list);
+            self.tracker.emit_said(&list);
             let looked = if pixel::on() { self.look_before(&list, Pipe::Graphics, made) } else { None };
             let counted = if listing::on() { listing::count(&list) } else { None };
             let mut drawn = true;
@@ -1456,9 +1488,15 @@ impl Recorder {
             if waits_for_blocks(self.hashes(), true) {
                 self.tracker.memory();
             }
-            self.tracker.emit(&list);
+            if self.hashes()[0] == Some(EXPOSURE_SUMS) {
+                self.wait(Wait::SUMS);
+            }
+            self.tracker.emit_said(&list);
             let role = self.role();
             if role == Some(Role::Misses) && self.misses_nothing(pipe) {
+                // (A clear of ours, which the engine's waits do not speak of.)
+                self.tracker.memory();
+                self.tracker.emit(&list);
                 self.reflect_nothing(&list, pipe);
                 self.worked = true;
                 r.counts.left_out.fetch_add(1, Relaxed);

@@ -145,6 +145,12 @@ fn turned(b: &D3D12_TEXTURE_BARRIER, shape: impl FnOnce() -> [u32; 2], to: &mut 
     }
 }
 
+/// Whether shaders' writes wait for shaders' writes and nothing else does. The older words have one that says just that (`UAV`); whatever is read in
+/// another way than it was written, or is none of a shader's, takes the one that empties every cache as well.
+fn between_writers(waits: &[D3D12_GLOBAL_BARRIER]) -> bool {
+    waits.iter().all(|w| [w.AccessBefore, w.AccessAfter] == [D3D12_BARRIER_ACCESS_UNORDERED_ACCESS; 2])
+}
+
 /// `ID3D12GraphicsCommandList7::Barrier`, on any card.
 ///
 /// # Safety
@@ -155,10 +161,11 @@ pub(super) unsafe fn barrier(list: &ID3D12GraphicsCommandList7, groups: &[D3D12_
         return unsafe { list.Barrier(groups) };
     }
     let mut all = Vec::with_capacity(8);
-    let mut memory = false;
+    let mut memory: &[D3D12_GLOBAL_BARRIER] = &[];
     for g in groups {
         if g.Type != D3D12_BARRIER_TYPE_TEXTURE {
-            memory |= g.NumBarriers != 0;
+            // SAFETY: the caller's: so many of them stand there (all that are not of textures are for all memory: `layouts.rs`).
+            memory = unsafe { std::slice::from_raw_parts(g.Anonymous.pGlobalBarriers, g.NumBarriers as usize) };
             continue;
         }
         // SAFETY: the caller's: so many of them stand there.
@@ -172,9 +179,9 @@ pub(super) unsafe fn barrier(list: &ID3D12GraphicsCommandList7, groups: &[D3D12_
             turned(b, shape, &mut all);
         }
     }
-    if memory {
+    if !memory.is_empty() {
         // (In front: what comes may already use what a change of a texture's makes ready.)
-        all.splice(0..0, [written(0), anything()]);
+        all.splice(0..0, std::iter::once(written(0)).chain((!(super::waits::exact() && between_writers(memory))).then(anything)));
     }
     if !all.is_empty() {
         // SAFETY: the caller's.
@@ -347,6 +354,17 @@ mod tests {
         let uav = D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS;
         assert_eq!(one(uav, uav, WHOLE), [[D3D12_RESOURCE_BARRIER_TYPE_UAV.0 as u32, 0, 0, 0]]);
         assert!(one(home, home, WHOLE).is_empty() && one(home, D3D12_BARRIER_LAYOUT_PRESENT, WHOLE).is_empty());
+    }
+
+    #[test]
+    fn only_writes_that_wait_for_writes_leave_the_caches_alone() {
+        const UAV: D3D12_BARRIER_ACCESS = D3D12_BARRIER_ACCESS_UNORDERED_ACCESS;
+        const READ: D3D12_BARRIER_ACCESS = D3D12_BARRIER_ACCESS(D3D12_BARRIER_ACCESS_UNORDERED_ACCESS.0 | D3D12_BARRIER_ACCESS_SHADER_RESOURCE.0);
+        let wait = |before, after| D3D12_GLOBAL_BARRIER { AccessBefore: before, AccessAfter: after, ..Default::default() };
+        assert!(between_writers(&[wait(UAV, UAV)]));
+        assert!(!between_writers(&[wait(UAV, READ)]) && !between_writers(&[wait(READ, UAV)]));
+        assert!(!between_writers(&[wait(UAV, UAV), wait(UAV, D3D12_BARRIER_ACCESS_INDIRECT_ARGUMENT)]));
+        assert!(!between_writers(&super::super::waits::EVERYTHING));
     }
 
     #[test]

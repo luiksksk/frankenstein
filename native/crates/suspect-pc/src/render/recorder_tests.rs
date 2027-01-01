@@ -423,7 +423,7 @@ fn a_copy_over_a_texture_waits_for_who_read_it() {
     let Some(mut d) = Desk::new("over", &[], &[]) else { return };
     let mut waits = |layouts: [u32; 2]| {
         d.rec.tracker.forget();
-        d.rec.texture_barrier(layouts, 0, [0; 6]);
+        d.rec.texture_barrier([[1, 1], [0, 0]], layouts, 0, [0; 6]);
         d.rec.tracker.waits()
     };
     assert!(waits([6, 8]) && waits([6, 10]), "read, then written by a copy");
@@ -1937,4 +1937,35 @@ fn a_gather_of_far_light_runs_between_barriers_on_a_radeon() {
         let said = d.gpu.complaints();
         assert!(said.is_empty(), "{said:?}");
     }
+}
+
+/// A buffer that a dispatch wrote and the next one reads: the engine says who waits for whom, and that is what the card is told. Around commands of
+/// our own, and where it is not asked for, it is everything.
+#[test]
+fn what_the_engine_waits_for_is_what_the_card_is_told() {
+    const COMPUTE: u32 = D3D12_BARRIER_SYNC_COMPUTE_SHADING.0 as u32;
+    let Some(mut d) = Desk::new("the engine's waits", &[], &[]) else { return };
+    // SAFETY: the context is as the engine leaves it, and this is its thread.
+    unsafe { d.rec.barriers() };
+    d.rec.tracker.forget();
+    for (exact, commands, want) in [(false, false, [1, 0]), (true, false, [1, 1]), (true, true, [1, 0])] {
+        let record = d.m.take(64);
+        put(record, [COMPUTE; 2]);
+        put(record + 8, [D3D12_BARRIER_ACCESS_UNORDERED_ACCESS.0 as u32, D3D12_BARRIER_ACCESS_SHADER_RESOURCE.0 as u32]);
+        let b = engine::GRAPHICS_BLOCK;
+        d.set(b + block::GROUPS, [2u32, 1]);
+        d.set(b + block::GROUPS + 8, record);
+        d.set(b + block::GROUP_COUNT, 1u32);
+        d.rec.exact = exact;
+        // SAFETY: as above.
+        unsafe { d.rec.barriers() };
+        let before = d.rec.tracker.counts;
+        let rec = &mut d.rec;
+        d.gpu.run(|l| if commands { rec.tracker.emit(l) } else { rec.tracker.emit_said(l) });
+        let now = d.rec.tracker.counts;
+        assert_eq!([now.emitted - before.emitted, now.exact - before.exact], want, "{exact} {commands}");
+        assert!(!d.rec.tracker.waits());
+    }
+    let said = d.gpu.complaints();
+    assert!(said.is_empty(), "{said:?}");
 }

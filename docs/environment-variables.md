@@ -569,6 +569,7 @@ Each row is read from the code named in its description; most are for investigat
 | `SUSPECT_NATIVE_FULL_PREPARE` | `1` | unset | Make every pipeline before play. Without it only what runs usually draw with is made first, and the rest after the game is closed. |
 | `SUSPECT_NATIVE_CARD` | part of a card's name | unset | Which card draws, where a PC has several. The launcher and the native program read it. |
 | `SUSPECT_NATIVE_OLDER_BARRIERS` | `1`, `0` | unset (on for cards without enhanced barriers) | Native renderer: `1` tells any card what to wait for in the older words, `0` never does. |
+| `SUSPECT_NATIVE_EXACT_WAITS` | `1`, `0` | `0` | Native renderer: `1` lets the card wait only for what the game says it has to wait for, instead of for everything each time. On trial: whether it is faster has not been measured. |
 | `SUSPECT_NATIVE_MAPS_EACH_QUEUE` | `1`, `0` | unset (on with AMD's driver) | Native renderer: every queue maps the memory it uses for itself. |
 | `SUSPECT_NATIVE_BARRIERS_SETTLE` | `0` | on | Native renderer: `0` gives the card each change of a texture's layout step by step, also those that cancel out before a command. |
 | `SUSPECT_NATIVE_PC_RENDER_ROWS_ASKED` | `0` | on | Native renderer: `0` carries the rows of every texture the card writes to the game, also of those it never reads. |

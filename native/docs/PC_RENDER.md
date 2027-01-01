@@ -432,6 +432,12 @@ A texture's change of layout names exactly what is done in the layout it is writ
 sides such a change costs the card 2.6 us, with the use named 0.5 us, whatever else is in the call (`barriers_cost.rs` measures it). With 2,000 to
 3,000 changes a frame that was 1 to 1.6 ms.
 
+The engine says itself what waits for what: stages and accesses, before and after, with each of its barriers. With `SUSPECT_NATIVE_EXACT_WAITS=1` that is
+what the card is told between two draws or dispatches of the engine's (`waits.rs`, after Tequila's); without it, and around commands of our own in any
+case, it is waited for everything. The line of counts says how many of a run's barriers were exact. On a card without mesh shaders, what waits for the
+vertex stage waits for compute programs too. On one without enhanced barriers only shaders' writes that wait for shaders' writes get the smaller of the
+older words (`UAV`); all else empties the caches as before.
+
 ## The recorder
 
 `recorder.rs`: one for each context of the engine. It opens a list at the first command, compares the context with what the list has, and sets

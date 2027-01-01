@@ -129,7 +129,7 @@ impl Room {
         d.set(at::DEPTH, deep);
         // SAFETY: the context's thread.
         unsafe { d.rec.clear(0, true, false) };
-        d.rec.texture_barrier([4, 6], pictures[FAR], [u32::MAX, 0, 0, 0, 0, 0]);
+        d.rec.texture_barrier([[1, 1], [0, 0]], [4, 6], pictures[FAR], [u32::MAX, 0, 0, 0, 0, 0]);
         Some(Room { d, programs, pictures })
     }
 
@@ -145,12 +145,12 @@ impl Room {
     fn shows(&mut self, of: usize) -> (u32, [f32; 3], [f32; 3]) {
         self.d.bind(0, 8, self.d.record(40 + 2 * of as u32));
         for p in &self.pictures[..FAR] {
-            self.d.rec.texture_barrier([3, 6], *p, [u32::MAX, 0, 0, 0, 0, 0]);
+            self.d.rec.texture_barrier([[1, 1], [0, 0]], [3, 6], *p, [u32::MAX, 0, 0, 0, 0, 0]);
         }
         self.run(5, 0);
         let all = self.d.results(64 * 16);
         for p in &self.pictures[..FAR] {
-            self.d.rec.texture_barrier([6, 3], *p, [u32::MAX, 0, 0, 0, 0, 0]);
+            self.d.rec.texture_barrier([[1, 1], [0, 0]], [6, 3], *p, [u32::MAX, 0, 0, 0, 0, 0]);
         }
         let at = &all[16 * (4 * 8 + 4)..];
         let three = |i: usize| std::array::from_fn(|c| f32::from_bits(at[i + c]));
@@ -183,7 +183,7 @@ fn mirrored(room: &mut Room, colour: u32) -> Vec<u32> {
         unsafe { d.r.views.record(slot, d.record(slot) as u64) };
     }
     let whole = [u32::MAX, 0, 0, 0, 0, 0];
-    d.rec.texture_barrier([2, 6], colours, whole);
+    d.rec.texture_barrier([[1, 1], [0, 0]], [2, 6], colours, whole);
 
     let table = d.layout(74, &[(12, 73), (12, 0)], &[], &[]);
     let layout = d.m.take(0x90);
@@ -219,7 +219,7 @@ fn mirrored(room: &mut Room, colour: u32) -> Vec<u32> {
         // SAFETY: the context is as the engine leaves it before a draw.
         unsafe { d.rec.draw(Work::Vertices { count: 3, instances: 1, first: 0 }) };
     }
-    d.rec.texture_barrier([2, 6], target, whole);
+    d.rec.texture_barrier([[1, 1], [0, 0]], [2, 6], target, whole);
     d.bind(0, 8, d.record(71));
     room.run(5, 0);
     let all = room.d.results(64 * 16);

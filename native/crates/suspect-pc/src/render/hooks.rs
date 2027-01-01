@@ -989,6 +989,21 @@ extern "system" fn query_ends(ctx: usize, q: usize, i: u32) {
     });
 }
 
+/// Runs `f` on a thread of its own, unless the one before is still at it (`busy`). Whoever calls does not wait.
+fn aside(busy: &'static AtomicBool, f: impl FnOnce() + Send + 'static) {
+    if busy.swap(true, Acquire) {
+        return;
+    }
+    let work = move || {
+        f();
+        busy.store(false, Release);
+    };
+    if let Err(why) = std::thread::Builder::new().name("pc-lines".into()).spawn(work) {
+        busy.store(false, Release);
+        tracing::warn!("PC renderer: no thread for the lines of the log: {why}");
+    }
+}
+
 /// The frame is over: the engine has it shown.
 extern "system" fn frame_ends() -> u64 {
     listening("the frame's end", |s| {
@@ -1025,8 +1040,10 @@ extern "system" fn frame_ends() -> u64 {
         super::work::frame();
         s.forgotten();
         if s.frame_end.says() {
+            // (They took up to 200 ms here, and the frame stood still for them.)
+            static SAYS: AtomicBool = AtomicBool::new(false);
             let began = std::time::Instant::now();
-            s.say();
+            aside(&SAYS, || listening("the lines for the log", State::say));
             super::slow::spent(super::slow::On::Report, began.elapsed());
         }
     });
@@ -1300,4 +1317,36 @@ pub(super) unsafe fn install(base: usize, r: Arc<Renderer>, lists: Arc<Submissio
     }
     tracing::info!("PC renderer: {} functions of the engine's are replaced or watched", table.len());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// The lines for the log may take as long as they like: the frame goes on, and they are not begun a second time meanwhile.
+    #[test]
+    fn a_frame_does_not_stand_still_for_the_lines_of_the_log() {
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        let (go, waits) = channel::<()>();
+        let (says, said) = channel();
+        let first = says.clone();
+        let began = Instant::now();
+        aside(&BUSY, move || {
+            let _ = waits.recv_timeout(Duration::from_secs(20));
+            first.send(1).unwrap();
+        });
+        assert!(began.elapsed() < Duration::from_secs(5), "whoever calls waits");
+        let second = says.clone();
+        aside(&BUSY, move || second.send(2).unwrap());
+        go.send(()).unwrap();
+        assert_eq!(said.recv_timeout(Duration::from_secs(20)), Ok(1), "the second had to be left out");
+        while BUSY.load(Acquire) {
+            std::thread::yield_now();
+        }
+        aside(&BUSY, move || says.send(3).unwrap());
+        assert_eq!(said.recv_timeout(Duration::from_secs(20)), Ok(3));
+    }
 }

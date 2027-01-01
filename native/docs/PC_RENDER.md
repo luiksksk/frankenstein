@@ -345,6 +345,16 @@ there for good, and draws waited 50 ms for something that had come.
 Textures of the game's that lie in its own memory at a plain address (about ten in a frame) are read from there by the same books: when the engine makes
 an object there, when it closes a lock it wrote through, when its film player has a picture ready, and now and then, for what nobody says.
 
+A new heap has no memory at first (`D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT`): Windows is asked for it with `EnqueueMakeResident` and a fence, and the files'
+queue waits for that fence before the first list that writes into the heap. On a card that is nearly full Windows puts something away first, and
+`CreateHeap` took up to 90 ms for that in Darner's measurements, with the lock on the heaps held. Now nobody holds that lock meanwhile, and who finds no
+room either waits for the heap that is being made. A heap does not go back before its memory was there. Where Windows will not do that, a heap is made as
+before. The log's line of the files' textures says how many heaps were made and how long that took at most.
+
+A heap is chosen to become empty only if the others have a stretch for each of its textures (`finds_room`): that as much is free in all of them together
+says little. What moves together never gets a new heap; if somebody was faster, its heap goes on as before. On a full card one heap that became empty stays
+for five seconds, for the next texture needs one a moment later.
+
 ### What Windows moved out comes back
 
 (From Mandy 2.2.4.) When the programs of a PC want more of the card for a moment than it has, Windows puts some of it into ordinary memory and leaves it
@@ -859,6 +869,10 @@ may make the same one at once; the first in stays), and each of the engine's sha
 * Every `SUSPECT_NATIVE_PC_RENDER_EVERY` frames (300) each part writes a line of counts. What was refused, and why, is in the first and the last line.
 * F2, F9 and the menu say how busy the card is: the driver's word, or how much of a usual frame the graphics queue worked on our lists (`work.rs`),
   whichever is more. A pause makes the driver's far too little. Lists have that clock only while one of these is open.
+* "the card worked 28.3 ms for a frame" in the regular lines (`work.rs`), without any switch: with a limit of the frame rate, a card that needs longer and
+  longer shows in nothing else. Behind it, "between lists it stood 5.1 ms (38.2 at once) ...": how long the graphics queue stood for a frame, and the
+  longest at once. "with no list there": it was given its work late. "behind a word of the engine's", "behind copies": it had to wait for those.
+  "behind memory": for mappings, or (AMD) it made them itself, right before the lists.
 * `SUSPECT_NATIVE_PC_RENDER_TIMES=1`: the card's own time for each program, target and kind of work (`clock.rs`); `=2` names more. A second line has how long
   the graphics queue stood still: with nothing to do, which is the processor's doing, or with lists that had to wait for copies, memory or the window.
 * `shot` also writes `<shot>-list.txt`: each draw and dispatch with its programs and what was bound, the order the lists ran in (`RAN`) and what was

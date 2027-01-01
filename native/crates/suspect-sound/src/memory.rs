@@ -59,6 +59,9 @@ impl Waves {
 /// Windows lets a process hold as much as it is sure to have, less a little: so much more, then.
 pub fn room(bytes: usize) -> windows::core::Result<()> {
     const LITTLE: usize = 64 << 20;
+    // (The waves and the program's code ask at the same time: each adds to what the other was given.)
+    static ONE_BY_ONE: Mutex<()> = Mutex::new(());
+    let _turn = ONE_BY_ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut least, mut most) = (0, 0);
     // SAFETY: this process, with room for both answers.
     unsafe {
@@ -135,5 +138,25 @@ mod tests {
             take_back(std::ptr::null_mut());
         }
         assert_eq!(heap(8 << 20, 0x226E00), S_OK);
+    }
+
+    #[test]
+    fn all_who_ask_for_room_at_once_get_it() {
+        let least = || {
+            let (mut least, mut most) = (0, 0);
+            // SAFETY: this process, with room for both answers.
+            unsafe { GetProcessWorkingSetSize(GetCurrentProcess(), &mut least, &mut most).unwrap() };
+            least
+        };
+        let before = least();
+        let together = std::sync::Barrier::new(4);
+        let asks = || {
+            for _ in 0..4 {
+                together.wait();
+                room(4096).unwrap();
+            }
+        };
+        std::thread::scope(|all| (0..4).for_each(|_| _ = all.spawn(asks)));
+        assert!(least() >= before + 16 * 4096 + 16 * (64 << 20));
     }
 }

@@ -881,7 +881,8 @@ impl Card {
             }
             // (Some is lost where the others have it in short stretches.)
             let fits = |h: &Heap| h.used <= h.bytes / 4 * 3 && h.used + h.used / 4 <= free - (h.bytes - h.used);
-            let may = |h: &&Heap| !h.beside && fits(h) && rested(h) && h.no_room.is_none_or(|r| r.elapsed() >= REST);
+            // (`rested` first: what is free does not count an empty heap, which `fits` would take from it.)
+            let may = |h: &&Heap| !h.beside && rested(h) && fits(h) && h.no_room.is_none_or(|r| r.elapsed() >= REST);
             let mut may: Vec<_> = heaps.iter().enumerate().filter_map(|(n, h)| h.as_ref().filter(may).map(|h| (h.used, n))).collect();
             may.sort_unstable();
             for (_, n) in may.into_iter().take(TRIES) {
@@ -1479,8 +1480,10 @@ impl Worker {
         }
         // SAFETY: two textures of one description each; both are held until the list has run.
         let copies = |list: &ID3D12GraphicsCommandList7| {
-            held.iter().zip(&moves).filter(|(_, m)| m.copied).for_each(|(old, m)| unsafe { list.CopyResource(&m.to.resource, &old.resource) });
-            last_ready(held.iter().chain(moves.iter().map(|m| &m.to)))
+            // (What has nothing to copy yet waits for no memory: what fills it does.)
+            let copied = || held.iter().zip(&moves).filter(|(_, m)| m.copied);
+            copied().for_each(|(old, m)| unsafe { list.CopyResource(&m.to.resource, &old.resource) });
+            last_ready(copied().flat_map(|(old, m)| [old, &m.to]))
         };
         match self.record(card, copies) {
             Ok((value, recorded)) => self.flights.push_back(Flight { value, jobs: Vec::new(), moves, recorded, _held: held }),

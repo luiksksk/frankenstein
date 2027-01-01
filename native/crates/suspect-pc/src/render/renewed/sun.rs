@@ -108,7 +108,8 @@ impl Scene {
             groups: tiles.len() as u32,
         };
         for (word, [x, y]) in s.tiles.iter_mut().zip(tiles) {
-            *word = x | y << 9;
+            // (As the title packs it, with its lowest flag, which every tile in a list has.)
+            *word = x | y << 8 | 1 << 16;
         }
         for i in 0..(size[0] * size[1]) as usize {
             s.put(DEPTH, i, &[(1.0f32 - 1.0 / 10.0).to_bits()]);
@@ -349,11 +350,12 @@ fn a_caster_takes_the_light_and_one_that_lets_it_through_gives_it_a_colour() {
     }
 }
 
-/// A tile's column has nine bits here and eight on the console: read as the console does, light lands in other rows and the picture has dark bars.
+/// A tile's column and row have eight bits each, as on the console and in our packs: read as Darner's nine, light lands in other tiles, and whole
+/// tiles around traffic lights stay dark (seen on an RTX 3060).
 #[test]
 fn it_lights_the_tiles_its_list_names() {
     let Some(gpu) = Gpu::get() else { return };
-    let (size, tiles) = ([4160, 128], [[3, 5], [0, 1], [255, 6], [256, 2], [259, 7]]);
+    let (size, tiles) = ([4096, 128], [[3, 5], [0, 1], [255, 6], [200, 2], [17, 7]]);
     let s = Scene::of(size, &tiles, |_, _| OPEN);
     let said = s.run(&gpu, ours());
     for [x, y] in every_tile(size) {

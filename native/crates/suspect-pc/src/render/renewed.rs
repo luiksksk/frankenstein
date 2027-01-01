@@ -19,6 +19,7 @@
 //!
 //! And one that puts nothing right but takes a third of the time ([`SUN_ON_NVIDIA`]): the sun's shadow where casters let light through in a colour, from
 //! Tequila 0.7.2 (GPL-3.0-or-later). On NVIDIA's cards alone: packs for others bind otherwise. Its source is beside it too.
+//! (Darner's reads a tile's column from nine bits. Our packs write eight, as the title does, and so does ours read them.)
 //!
 //! They are made with `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -DSUSPECT_NATIVE_VIEW_HEAP_SIZE=1000000u -I shaders/replace`
 //! from `shaders/replace/<hash>.compute.hlsl`, those with `.tabled` with `-DSUSPECT_NATIVE_PACK_TABLES` too, as `crates/suspect-pack/build.rs` makes them.

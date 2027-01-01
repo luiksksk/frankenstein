@@ -614,10 +614,11 @@ void main(uint3 group_id : SV_GroupID, uint gi : SV_GroupIndex)
         uint group = group_id.x + ud[1].w;
         uint k = (view_dword(cbv_at(e_1_c0, 0u), 0u) & 31u) << 3u;
         uint tile = tiles[min(view_dword(raw_const(e_1_20, sh_1_20, k), 0u) + group, MAX_INDEX)];
-        // (The column has 9 bits here, not the console's 8: `by_hash/code.rs`, "Lighting tiles".)
-        tile_x = (tile & 0x1ffu) << 4u;
-        tile_y = ((tile >> 9u) & 0xffu) << 4u;
-        tile_flags = (tile >> 16u) | 1u;
+        // (As the title packs it, 8 bits each, and as the programs in our packs write it. Darner's have 9 for the column since 52fa22ad: whole
+        // tiles stay dark where the two do not agree.)
+        tile_x = (tile & 0xffu) << 4u;
+        tile_y = ((tile >> 8u) & 0xffu) << 4u;
+        tile_flags = tile >> 16u;
     }
 
     // Clear the console waves' flags for both paths before Barrier 1.

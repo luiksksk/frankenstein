@@ -71,6 +71,8 @@ const AUX: &[&str] = &[
     "emit/validator.rs",
     "ir/tests.rs",
     "revision.rs",
+    "emit/cards_tests.rs",
+    "emit/packed_tests.rs",
 ];
 
 #[test]

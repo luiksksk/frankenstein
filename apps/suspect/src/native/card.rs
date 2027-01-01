@@ -111,8 +111,8 @@ fn kind_of(maker: u32, number: u32, device: &ID3D12Device, rays: bool, mesh: boo
     // (Only of AMD's is it asked: what the others get is the same either way, and their packs are there already.)
     let wide = amd && known && waves.WaveLaneCountMin >= 64;
     let (barycentrics, ordered) = (!amd || third.BarycentricsSupported.as_bool(), !amd || plain.ROVsSupported.as_bool());
-    // (On trial: a pack of its own word, so the one without stays right for who takes it back. Mesh shaders tell the RX 6000 from the older ones.)
-    let cleaned = rdna2 && mesh && !wide && suspect_core::switch::on("SUSPECT_NATIVE_AMD_CLEAN_UP");
+    // (On trial: a pack of its own word, so the one without stays right for who takes it back. The older ones, from the RX 400 on, are `rdna2` here too.)
+    let cleaned = rdna2 && suspect_core::switch::on("SUSPECT_NATIVE_AMD_CLEAN_UP");
     suspect_pack::Card { nvidia: maker == 0x10de, amd, rdna2, rdna3, cleaned, intel, lanes: if known { waves.WaveLaneCountMax } else { 32 }, rays, mesh, wide, barycentrics, ordered }
 }
 

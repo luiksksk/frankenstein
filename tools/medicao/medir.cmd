@@ -11,7 +11,7 @@ set "SUSPECT_NATIVE_PC_RENDER_TIMES_NAMED=400"
 set "SUSPECT_NATIVE_NO_FETCH=1"
 set "SUSPECT_NATIVE_SKIP_INTRO=all"
 set "SUSPECT_NATIVE_SKIP_START=on"
-set "SUSPECT_NATIVE_FRAME_RATE=unlimited"
+set "SUSPECT_NATIVE_FRAME_RATE=1000"
 set "SUSPECT_NATIVE_PACE=off"
 if exist "%~dp0extra.cmd" call "%~dp0extra.cmd"
 "%~dp0frankenstein.exe" run "%SUSPECT_NATIVE_GAME_DIR%\game_scarlett_master.exe" --execute < nul > "%~dp0saida.txt" 2>&1

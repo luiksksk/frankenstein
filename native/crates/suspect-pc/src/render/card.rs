@@ -488,7 +488,7 @@ pub(super) fn make() -> Result<(), String> {
         };
         let version: Vec<_> = (0..4).rev().map(|i| (driver >> (16 * i) & 0xffff).to_string()).collect();
         tracing::info!("PC renderer: the card: {name}, {} MiB, driver {}; {can:x?}", said.DedicatedVideoMemory >> 20, version.join("."));
-        renewed::drawn_with(said.VendorId, crate::panels::on_wine());
+        renewed::drawn_with(said.VendorId, &name, driver, crate::panels::on_wine());
         super::packed::drawn_with(said.VendorId, crate::panels::on_wine());
         super::woven::drawn_with(said.VendorId, crate::panels::on_wine());
         super::shorter::drawn_with(said.VendorId);

@@ -89,6 +89,17 @@ enum OptProfile {
     Balanced,
     /// `Standard` + aggressive shifted & reassociated 128-bit `Load4` raw-buffer vectorization.
     WideLoads,
+    /// `Standard` with nothing carried out of a loop or up to a block above ([`profile_of`]).
+    NoHoist,
+}
+
+/// The program that culls trees in batches (`CS_Tree_BatchCull`).
+const TREES: u64 = 0x5567_9a05_4764_9d0b;
+
+/// The profile of program `hash` on a host of NVIDIA's (`nvidia`) or another's, with waves of so many lanes at the most. The trees' program holds more
+/// at once with what its loops share carried out of them: 0.53 ms against 0.15 (measured by vcrr, where this is from; `NOTICE.md`).
+fn profile_of(hash: u64, nvidia: bool, lanes: u32) -> OptProfile {
+    if hash == TREES && nvidia && lanes <= 32 { OptProfile::NoHoist } else { OptProfile::Auto }
 }
 
 /// Dead-code elimination.
@@ -864,7 +875,8 @@ impl AdaObservation {
 impl Module {
     /// Every pass of this file, for a program of the pack; compute and pixel programs then get their wave skips ([`guarded`]).
     pub(crate) fn optimise_lean(&mut self, passes: u32, skips: bool) {
-        self.lean_optimise_as(passes & MODULE, OptProfile::Auto);
+        let profile = profile_of(crate::emit::by_hash::current_hash(), crate::emit::lower::host_nvidia(), crate::emit::lower::host_max_wave());
+        self.lean_optimise_as(passes & MODULE, profile);
         if skips && passes & GUARDS != 0 {
             self.lean_guard_material_work();
         }
@@ -2304,6 +2316,15 @@ impl Module {
                 descriptors: DescMode::Full,
                 sink_remat: SinkRematMode::None,
                 wide_shifted_loads: true,
+            },
+            OptProfile::NoHoist => OptConfig {
+                cse: CseScope::AllCrossBlock,
+                dom_loads: true,
+                hoist_heap_handles: false,
+                licm: LicmMode::None,
+                descriptors: DescMode::None,
+                sink_remat: SinkRematMode::None,
+                wide_shifted_loads: false,
             },
             OptProfile::Balanced => OptConfig {
                 cse: CseScope::LocalPressureOps,

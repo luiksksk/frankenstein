@@ -43,6 +43,20 @@ fn random_programs_store_what_they_did() {
     assert!(changed > 1000, "{changed} programs changed");
 }
 
+/// What the program that culls trees in batches reads stays where it reads it on NVIDIA's cards: carried out of its loops it takes three times as long.
+#[test]
+fn the_trees_program_alone_keeps_its_reads_in_place_on_nvidias_cards() {
+    use super::{LicmMode, OptProfile, profile_of};
+    const TREES: u64 = 0x5567_9a05_4764_9d0b;
+    assert_eq!(profile_of(TREES, true, 32), OptProfile::NoHoist);
+    for (hash, nvidia, lanes) in [(TREES, false, 32), (TREES, true, 64), (TREES + 1, true, 32), (0, true, 32)] {
+        assert_eq!(profile_of(hash, nvidia, lanes), OptProfile::Auto, "{hash:016x} {nvidia} {lanes}");
+    }
+    let m = random_program(1);
+    let kept = m.lean_opt_config_for(u32::MAX, OptProfile::NoHoist);
+    assert!(kept.licm == LicmMode::None && !kept.hoist_heap_handles && kept.dom_loads);
+}
+
 /// `a * b` with the legacy rule as the lowering writes it, stored; the module afterwards.
 fn product(make: impl Fn(&mut Shader, usize, [V; 2]) -> [V; 2]) -> (Shader, usize) {
     let mut s = Shader::new(false);

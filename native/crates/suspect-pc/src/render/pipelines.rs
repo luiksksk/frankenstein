@@ -2910,7 +2910,9 @@ pub(crate) mod tests {
     /// make are the 1,230 compute programs that want waves of 32: it has waves of 4.
     fn chosen_device(software: bool) -> ID3D12Device {
         // (Also for the software device: it turns the debug layer on where that is asked for.)
-        let device = device().expect("a D3D12 device");
+        // (`SUSPECT_TEST_CARD`: another card of this PC, as for the tests that draw.)
+        let another = std::env::var_os("SUSPECT_TEST_CARD").and_then(|_| super::super::testgpu::Gpu::get()).map(|gpu| gpu.device.clone());
+        let device = another.or_else(device).expect("a D3D12 device");
         let software = std::env::var("HUSTLER_WARP").map_or(software, |v| v != "0");
         let device = if software { software_device() } else { device };
         // SAFETY: plain questions.

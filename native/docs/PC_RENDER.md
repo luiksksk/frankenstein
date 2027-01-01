@@ -874,6 +874,9 @@ may make the same one at once; the first in stays), and each of the engine's sha
   180 with its number, and `<shot>-targets.txt` with size, format, least, greatest and mean value and texels that are no numbers. The first
   tile that is wrong names the pass to look at.
 
+* Shift+F11 shows a cross hair; again, and `<picture>-pixel.txt` says which draws and dispatches changed the texel under it in 30 frames in a row, with
+  their programs, what they read, and the value in front of and behind each (`pixel.rs`). What changed it in some of the frames only stands first: there
+  a place that flickers is found. It sees neither depth, textures of several samples, clears nor copies.
 * Scenes (`docs/scenes/test-spot.txt`): `camera X Y Z PITCH HEADING` takes the picture from a camera of the scene's own, so that two builds or
   this renderer and the old path can be compared texel by texel; `ready S` waits until every pipeline asked for is made. The title's idle camera is
   sent away while a scene runs, and time is not stopped while the title saves.

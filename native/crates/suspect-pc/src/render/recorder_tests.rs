@@ -62,6 +62,7 @@ impl Lists for AtOnce {
     fn send(&self, open: Open, token: usize) {
         let allocator = self.open.lock().unwrap().remove(&open.number);
         listing::ran(open.name, 0);
+        crate::render::pixel::ran(open.name);
         self.gpu.execute(&open.list);
         drop(allocator);
         self.ran.lock().unwrap().tokens.push(token);
@@ -402,6 +403,16 @@ fn only_the_far_windows_wait_unasked() {
     assert!(waits_for_windows(Some(0xa09d_cf11_2c93_45a7), indirect));
     assert!(!waits_for_windows(Some(0xa09d_cf11_2c93_45a7), Work::Vertices { count: 3, instances: 1, first: 0 }));
     assert!(!waits_for_windows(Some(0xa09d_cf11_2c93_45a6), indirect) && !waits_for_windows(None, indirect));
+}
+
+#[test]
+fn whatever_makes_blocks_waits_unasked() {
+    let of = |compute, pixel| [compute, None, pixel];
+    assert!(waits_for_blocks(of(None, Some(0x7684_dd77_8f02_c82f)), false) && !waits_for_blocks(of(None, Some(0x52)), false));
+    assert!(waits_for_blocks(of(Some(0x542c_f11d_9113_c8ad), None), true) && !waits_for_blocks(of(Some(0x54), None), true));
+    assert!(waits_for_blocks(of(Some(0x6c41_60ea_b4a5_73bb), None), true));
+    // (A context keeps the names of the last program of the other kind.)
+    assert!(!waits_for_blocks(of(Some(0x542c_f11d_9113_c8ad), Some(0x52)), false) && !waits_for_blocks(of(None, None), true));
 }
 
 /// A texture that was read and is copied into stays at home for both: the engine's wait is all there is.
@@ -817,6 +828,7 @@ fn drawing(topology: u32, pixel: u64, writes: bool) -> Object {
 #[test]
 fn draws_of_every_kind_make_the_picture_they_should() {
     let _one = crate::render::rr::MEASURES.lock().unwrap_or_else(|e| e.into_inner());
+    let _story = crate::render::pixel::ONE.lock().unwrap_or_else(|e| e.into_inner());
     let quad = format!("#define QUAD\n{FINDS}{COLOURS}");
     let sources = [("vs_6_0", PLACES), ("ps_6_6", &format!("{FINDS}{COLOURS}")), ("ps_6_6", &quad), ("ps_6_0", SHOWS_DEPTH), ("cs_6_0", READS_PICTURE), ("cs_6_0", WRITES_PICTURE)];
     let code: Vec<_> = sources.iter().map_while(|(profile, source)| compiled(profile, source)).collect();
@@ -967,6 +979,8 @@ fn draws_of_every_kind_make_the_picture_they_should() {
         // The depth on the picture where it is tested against: in the two last columns. (This one and the next are written down.)
         let looks = crate::render::sheet::Programs::new(&d.gpu.device).unwrap();
         listing::begin(&d.gpu.device, &looks).unwrap();
+        // (And somebody looks at a pixel of those columns.)
+        crate::render::pixel::begin_at(&d.gpu.device, [0.9, 0.5]);
         d.set(at::DEPTH, tested);
         d.set(at::PIPELINE, pipelines[3]);
         d.raise(engine::PIPELINE | engine::TARGETS);
@@ -1020,6 +1034,13 @@ fn draws_of_every_kind_make_the_picture_they_should() {
     assert_eq!(got, want, "{got:08x?}");
     // The list's end is written down too: what became of the draws, and what is in the textures behind them.
     let listing = listing::end().unwrap();
+    let story = crate::render::pixel::end();
+    println!("{story}");
+    // Both draws were looked at there, and the dispatch writes no texture. Only the first changed it: the second lies behind what is there.
+    assert!(story.contains("Chamadas olhadas: 2. "), "{story}");
+    let changes: Vec<&str> = story.lines().filter(|l| l.starts_with("    tex")).collect();
+    assert_eq!(changes.len(), 1, "{story}");
+    assert!(changes[0].contains(" 8x8 ") && changes[0].ends_with(" -> [0.6000 0.6000 0.6000 1.0000]"), "{story}");
     // SAFETY: as above.
     assert!(unsafe { d.rec.aside(&[], |list| listing.resolve(list, &d.gpu.device)) });
     assert_eq!(d.results(1).len(), 1);
@@ -1068,9 +1089,15 @@ fn draws_of_every_kind_make_the_picture_they_should() {
         d.set(at::PROGRAM, compute[1]);
         d.bind(1, 2, d.record(32));
         d.raise(engine::table_bits(0));
+        // (Somebody looks at a pixel of it: what is in the picture afterwards is the same.)
+        crate::render::pixel::begin_at(&d.gpu.device, [0.9, 0.5]);
         d.rec.dispatch([1, 1, 1], None);
         barrier(&mut d, other, 3, 6);
         let got = picture(&mut d, 33);
+        let story = crate::render::pixel::end();
+        // Row 4, column 7: as the program writes them, of 255.
+        let changes: Vec<&str> = story.lines().filter(|l| l.starts_with("    tex")).collect();
+        assert!(changes.len() == 1 && changes[0].ends_with(" -> [0.0275 0.0157 0.0000 1.0000]") && story.contains("cs=0000000000000055"), "{story}");
         assert_eq!(got, std::array::from_fn(|y| std::array::from_fn(|x| 0xff00_0000 | (y as u32) << 8 | x as u32)));
     }
     d.rec.segment();

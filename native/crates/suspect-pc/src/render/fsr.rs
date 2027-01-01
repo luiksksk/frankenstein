@@ -67,10 +67,12 @@ fn with_own(home: &Path, amd: &Path) -> Result<PathBuf, String> {
 }
 
 const VERSIONS: u64 = 4;
+const WANTED: u64 = 5;
 const PROVIDER: u64 = 6;
 const BACKEND: u64 = 2;
 const CREATE: u64 = 0x1_0000;
 const VERSION: u64 = 0x1_000B;
+const TUNED: u64 = 0x1_0007;
 
 /// Every description begins with its kind and the next one of its chain.
 #[repr(C)]
@@ -104,6 +106,22 @@ struct Versions {
     count: *mut u64,
     ids: *mut u64,
     names: *mut *const i8,
+}
+
+/// Which of [`Versions`] a context is to be made by (AMD's `ffxOverrideVersion`).
+#[repr(C)]
+struct Wanted {
+    header: Header,
+    id: u64,
+}
+
+/// One of FSR 3.1's own numbers and what it is to be (AMD's `ffxConfigureDescUpscaleKeyValue`).
+#[repr(C)]
+struct Tuned {
+    header: Header,
+    key: u64,
+    whole: u64,
+    value: *const f32,
 }
 
 #[repr(C)]
@@ -243,6 +261,11 @@ fn text(name: *const i8) -> String {
 
 /// What it has for this card of the kind that `of` makes, the newest first.
 fn versions(fsr: &Library, device: &ID3D12Device, of: u64) -> Vec<String> {
+    offered(fsr, device, of).into_iter().map(|(_, name)| name).collect()
+}
+
+/// As [`versions`], with the library's number of each.
+fn offered(fsr: &Library, device: &ID3D12Device, of: u64) -> Vec<(u64, String)> {
     let mut count = 0u64;
     let mut ask = Versions { header: alone(VERSIONS), of, device: device.as_raw(), count: &mut count, ids: std::ptr::null_mut(), names: std::ptr::null_mut() };
     // SAFETY: a question without a context, and a place for the number.
@@ -255,7 +278,34 @@ fn versions(fsr: &Library, device: &ID3D12Device, of: u64) -> Vec<String> {
     if unsafe { (fsr.query)(std::ptr::null_mut(), &mut ask.header) } != 0 {
         return Vec::new();
     }
-    names.into_iter().map(text).collect()
+    ids.into_iter().zip(names.into_iter().map(text)).collect()
+}
+
+/// The newest of those offered that is the version asked for: `3.1.6`, or `3` for any that begins so. None: the library takes what it takes by itself.
+fn asked(offered: &[(u64, String)], said: Option<&str>) -> Option<u64> {
+    let said = said.map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("auto"))?;
+    offered.iter().find(|(_, name)| name.strip_prefix(said).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))).map(|(id, _)| *id)
+}
+
+/// The numbers FSR 3.1 has for the player to turn, in the order of the library's keys, with the least and the most of each. AMD's own are 1, 1, 1,
+/// 0.333 and -0.333.
+const TUNES: [(&str, f32, f32); 5] = [("velocity", 0.0, 1.0), ("reactive", 0.0, 8.0), ("shading", 0.0, 8.0), ("accumulation", 0.0, 1.0), ("disocclusion", -1.0, 1.0)];
+
+/// What `SUSPECT_NATIVE_FSR_TUNE` says, `velocity=0 disocclusion=0.1`: the keys and their numbers, and the words that say nothing.
+fn tunes(said: &str) -> (Vec<(u64, f32)>, Vec<&str>) {
+    let (mut keys, mut strange) = (Vec::new(), Vec::new());
+    for word in said.split([' ', ',', ';']).filter(|w| !w.is_empty()) {
+        let one = word.split_once('=').and_then(|(name, value)| {
+            let key = TUNES.iter().position(|(known, ..)| known.eq_ignore_ascii_case(name.trim()))?;
+            let value = value.trim().parse::<f32>().ok().filter(|v| v.is_finite())?;
+            Some((key as u64, value.clamp(TUNES[key].1, TUNES[key].2)))
+        });
+        match one {
+            Some(one) => keys.push(one),
+            None => strange.push(word),
+        }
+    }
+    (keys, strange)
 }
 
 /// Gets FSR ready if there is a folder with it ([`files`]).
@@ -351,7 +401,15 @@ impl Context {
         if let Some(version) = &mut version {
             backend.header.next = &mut version.header;
         }
-        let mut create = Create { header: Header { kind: CREATE, next: &mut backend.header }, message: Some(message), ..engine };
+        // (By itself the library takes the newest it has for the card; `SUSPECT_NATIVE_FSR_VERSION` names another.)
+        let said = std::env::var("SUSPECT_NATIVE_FSR_VERSION").ok().filter(|s| !s.trim().is_empty() && !s.trim().eq_ignore_ascii_case("auto"));
+        let has = said.as_ref().map_or(Vec::new(), |_| offered(library, device, CREATE));
+        let mut wanted = asked(&has, said.as_deref()).map(|id| Wanted { header: Header { kind: WANTED, next: &mut backend.header }, id });
+        if let (Some(said), None) = (&said, &wanted) {
+            tracing::warn!("FSR: SUSPECT_NATIVE_FSR_VERSION={said}: the library has none such for this card");
+        }
+        let first = wanted.as_mut().map_or(&mut backend.header as *mut Header, |w| &mut w.header);
+        let mut create = Create { header: Header { kind: CREATE, next: first }, message: Some(message), ..engine };
         let mut made = std::ptr::null_mut();
         // SAFETY: a chain of our descriptions, there for the call.
         let said = unsafe { (library.create)(&mut made, &mut create.header, std::ptr::null()) };
@@ -362,8 +420,27 @@ impl Context {
         let mut provider = Provider { header: alone(PROVIDER), id: 0, name: std::ptr::null() };
         // SAFETY: the context just made, and a place for the answer.
         let named = unsafe { (library.query)(&mut context.made, &mut provider.header) } == 0;
-        tracing::info!("FSR: made for at most {:?} to {:?}, marks {:#x}: {}", engine.most, engine.output, engine.flags, text(if named { provider.name } else { std::ptr::null() }));
+        let name = text(if named { provider.name } else { std::ptr::null() });
+        tracing::info!("FSR: made for at most {:?} to {:?}, marks {:#x}: {name}", engine.most, engine.output, engine.flags);
+        // (FSR 4 has none of these numbers.)
+        if let Some(said) = std::env::var("SUSPECT_NATIVE_FSR_TUNE").ok().filter(|s| !s.trim().is_empty() && name.starts_with("3.")) {
+            context.tune(&said);
+        }
         Ok(context)
+    }
+
+    /// Turns the numbers of FSR 3.1 that are said ([`tunes`]). One the library refuses stays as AMD has it.
+    fn tune(&mut self, said: &str) {
+        let (keys, strange) = tunes(said);
+        for (key, value) in keys {
+            let tuned = Tuned { header: alone(TUNED), key, whole: 0, value: &value };
+            // SAFETY: a context of the library's, and a number that is there for the call.
+            let done = unsafe { (self.library.configure)(&mut self.made, &tuned.header) };
+            tracing::info!("FSR: {} is {value}{}", TUNES[key as usize].0, if done == 0 { String::new() } else { format!(": refused ({done})") });
+        }
+        if !strange.is_empty() {
+            tracing::warn!("FSR: SUSPECT_NATIVE_FSR_TUNE: not understood: {}", strange.join(" "));
+        }
     }
 
     /// The engine's question, if the library answers those.
@@ -399,6 +476,14 @@ impl Context {
         for (n, (named, texture)) in picture.textures.iter_mut().zip(textures).enumerate() {
             *named = texture.map_or(NONE, |t| describe(t, if n == OUT { WRITTEN } else { READ }));
         }
+        // (Without its two masks FSR 3.1 has only the colours to tell smoke, glass and sparks by.)
+        static SAID: AtomicU64 = AtomicU64::new(0);
+        if SAID.fetch_add(1, Relaxed) == 0 {
+            let has = |n: usize| if textures[n].is_some() { "given" } else { "none" };
+            tracing::info!("FSR: of the engine's: exposure {}, reactive mask {}, transparency mask {}", has(3), has(4), has(5));
+            tracing::info!("FSR: of the engine's: movement times {:?}, exposed by {} before", picture.vectors, picture.pre_exposure);
+        }
+        (picture.vectors, picture.pre_exposure) = usable(picture.vectors, picture.pre_exposure);
         (picture.sharpen, picture.sharpness) = (u8::from(sharpness > 0.0), sharpness);
         // SAFETY: by contract.
         match unsafe { (self.library.dispatch)(&mut self.made, &picture.header) } {
@@ -406,6 +491,12 @@ impl Context {
             said => Err(format!("the library refuses a picture ({said})")),
         }
     }
+}
+
+/// What the movement is taken times and how the picture was exposed, as DLSS and XeSS get them here: 1 where the engine says nothing of use. (Movement
+/// times 0 would leave the last picture where it was under everything that moves.)
+fn usable(vectors: [f32; 2], exposure: f32) -> ([f32; 2], f32) {
+    (vectors.map(|v| if v.is_finite() && v != 0.0 { v } else { 1.0 }), if exposure.is_finite() && exposure > 0.0 { exposure } else { 1.0 })
 }
 
 /// The library's number for a format (0: it has none).

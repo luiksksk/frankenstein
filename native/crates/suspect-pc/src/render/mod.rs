@@ -100,6 +100,7 @@ mod passes;
 pub mod pictures;
 mod present;
 mod listing;
+mod pixel;
 mod stale;
 mod strayed;
 mod looks;
@@ -164,6 +165,8 @@ mod barriers_cost;
 #[cfg(test)]
 mod indirect_cost;
 #[cfg(test)]
+mod mesh_cost;
+#[cfg(test)]
 mod mesh_forms;
 
 pub(crate) use files::Landing;
@@ -202,11 +205,21 @@ pub fn contact_sheet(path: &std::path::Path) {
     sheet::ask(path);
 }
 
+/// Wants the story of the pixel in the middle of the picture, in `<path>-pixel.txt`. `false`: there is one under way.
+pub fn pixel_story(path: &std::path::Path) -> bool {
+    pixel::ask(path)
+}
+
 /// What the card has of every array of textures, in `<path>-arrays.txt`. Takes a while: not on a thread of the game's.
 pub fn arrays_told(path: &std::path::Path) -> std::io::Result<()> {
     let mut name = path.as_os_str().to_owned();
     name.push("-arrays.txt");
     std::fs::write(name, handles::arrays().join("\n"))
+}
+
+/// So many calls of nothing behind each mesh draw ([`recorder::calls_again`]).
+pub(crate) fn calls_again(n: u32) {
+    recorder::calls_again(n);
 }
 
 /// How many of the engine's pipelines are asked for and not made yet.

@@ -39,6 +39,8 @@ pub struct Card {
     pub rdna2: bool,
     /// Those of the RX 7000 kind ([`is_rdna3`]), with AMD's own driver.
     pub rdna3: bool,
+    /// One of AMD's whose programs go through the pack's clean-up stage (`emit::set_tidy`, `SUSPECT_NATIVE_AMD_CLEAN_UP=1`).
+    pub cleaned: bool,
     /// One of Intel's with Intel's own driver (`emit::set_intel`): not under Wine.
     pub intel: bool,
     /// The most lanes of a wave.
@@ -68,6 +70,8 @@ const RDNA2: &str = "-rdna2";
 /// (RX 7000 cards were `-later` until there was care for them alone.)
 const RDNA3: &str = "-rdna3";
 const LATER: &str = "-later";
+/// Behind those, by [`Card::cleaned`].
+const CLEANED: &str = "-cleaned";
 
 /// Whether AMD's card with this number is of the RX 6000 kind, those inside a processor among them. (0x73f0 lies between them and is a later one.)
 pub fn is_rdna2(device: u32) -> bool {
@@ -89,7 +93,8 @@ impl std::fmt::Display for Card {
         let kind = if !self.amd { "" } else if self.rdna2 { RDNA2 } else if self.rdna3 { RDNA3 } else { LATER };
         let without = [(self.rays, NO_RAYS), (self.mesh, NO_MESH), (self.barycentrics, NO_BARYCENTRICS), (self.ordered, NO_ORDER), (!self.wide, WIDE)];
         let without: String = without.iter().filter(|(there, _)| !there).map(|(_, word)| *word).collect();
-        write!(f, "{maker}-{}{kind}{without}", self.lanes)
+        let cleaned = if self.cleaned { CLEANED } else { "" };
+        write!(f, "{maker}-{}{kind}{cleaned}{without}", self.lanes)
     }
 }
 
@@ -102,15 +107,16 @@ impl std::str::FromStr for Card {
         let (word, barycentrics) = word.strip_suffix(NO_BARYCENTRICS).map_or((word, true), |word| (word, false));
         let (word, mesh) = word.strip_suffix(NO_MESH).map_or((word, true), |word| (word, false));
         let (word, rays) = word.strip_suffix(NO_RAYS).map_or((word, true), |word| (word, false));
+        let (word, cleaned) = word.strip_suffix(CLEANED).map_or((word, false), |word| (word, true));
         let (word, rdna2) = word.strip_suffix(RDNA2).map_or((word, false), |word| (word, true));
         let (word, rdna3) = word.strip_suffix(RDNA3).map_or((word, false), |word| (word, true));
         let (word, later) = word.strip_suffix(LATER).map_or((word, false), |word| (word, true));
         let (maker, lanes) = word.split_once('-').ok_or(())?;
-        if usize::from(maker == "amd") != [rdna2, rdna3, later].into_iter().filter(|kind| *kind).count() {
+        if usize::from(maker == "amd") != [rdna2, rdna3, later].into_iter().filter(|kind| *kind).count() || cleaned && maker != "amd" {
             return Err(());
         }
         let lanes = lanes.parse().map_err(|_| ())?;
-        let card = Self { nvidia: maker == "nvidia", amd: maker == "amd", rdna2, rdna3, intel: maker == "intel", lanes, rays, mesh, wide, barycentrics, ordered };
+        let card = Self { nvidia: maker == "nvidia", amd: maker == "amd", rdna2, rdna3, cleaned, intel: maker == "intel", lanes, rays, mesh, wide, barycentrics, ordered };
         matches!(maker, "nvidia" | "amd" | "intel" | "other").then_some(card).ok_or(())
     }
 }
@@ -272,6 +278,7 @@ pub fn set_card(card: Card) {
     emit::set_host_max_wave(card.lanes);
     // (Compared with a ready pack's on this kind of card alone.)
     emit::set_lean(card.nvidia);
+    emit::set_tidy(card.cleaned);
     emit::set_host_divides(true);
     // (Without them such a card refuses a program that has one, whatever else that does.)
     emit::set_host_ray_queries(card.rays);
@@ -1077,12 +1084,12 @@ fn make_of<C: AsRef<[u8]> + Sync>(
 mod tests {
     use super::*;
 
-    const CARD: Card = Card { nvidia: true, amd: false, rdna2: false, rdna3: false, intel: false, lanes: 32, rays: true, mesh: true, wide: false, barycentrics: true, ordered: true };
+    const CARD: Card = Card { nvidia: true, amd: false, rdna2: false, rdna3: false, cleaned: false, intel: false, lanes: 32, rays: true, mesh: true, wide: false, barycentrics: true, ordered: true };
     const AMDS: Card = Card { nvidia: false, amd: true, lanes: 64, ..CARD };
 
     #[test]
     fn a_kind_of_card_is_one_word() {
-        let all = [CARD, AMDS, Card { rdna2: true, ..AMDS }, Card { rdna3: true, ..AMDS }, Card { nvidia: false, intel: true, ..CARD }, Card { nvidia: false, lanes: 16, ..CARD }];
+        let all = [CARD, AMDS, Card { rdna2: true, ..AMDS }, Card { rdna3: true, ..AMDS }, Card { rdna2: true, cleaned: true, ..AMDS }, Card { nvidia: false, intel: true, ..CARD }, Card { nvidia: false, lanes: 16, ..CARD }];
         let all = all.into_iter().chain(all.map(|card| Card { rays: false, ..card }));
         for card in all.flat_map(|card| [card, Card { mesh: false, ..card }]) {
             assert_eq!(card.to_string().parse(), Ok(card));
@@ -1096,10 +1103,11 @@ mod tests {
         // (The name of the files that are there already.)
         assert_eq!((CARD.to_string(), Card { rays: false, ..CARD }.to_string()), ("nvidia-32".into(), "nvidia-32-without-rays".into()));
         assert_eq!("".parse::<Card>(), Err(()));
-        for no in ["matrox-32", "amd-64", "nvidia-32-rdna2", "amd-64-later-rdna2", "amd-64-rdna3-rdna2", "intel-32-rdna3"] {
+        for no in ["matrox-32", "amd-64", "nvidia-32-rdna2", "amd-64-later-rdna2", "amd-64-rdna3-rdna2", "intel-32-rdna3", "nvidia-32-cleaned", "amd-64-cleaned", "amd-64-cleaned-rdna2"] {
             assert_eq!(no.parse::<Card>(), Err(()), "{no}");
         }
         assert_eq!(Card { rdna2: true, rays: false, ..AMDS }.to_string(), "amd-64-rdna2-without-rays");
+        assert_eq!(Card { rdna2: true, cleaned: true, ..AMDS }.to_string(), "amd-64-rdna2-cleaned");
     }
 
     #[test]

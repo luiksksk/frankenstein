@@ -1003,6 +1003,7 @@ extern "system" fn frame_ends() -> u64 {
                 }
             }
             s.sheets.lock().unwrap_or_else(|e| e.into_inner()).frame(r);
+            super::pixel::frame(&s.r.device);
         });
         s.r.frame();
         super::frames::ends(s.r.counts.draws.load(Relaxed));

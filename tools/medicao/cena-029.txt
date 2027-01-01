@@ -1,0 +1,75 @@
+# Os consertos da 0.2.9: rosto do jogador, dia, noite nos tres modos e rua com transito.
+set upscaler fsr
+set upscaler_mode quality
+go dia -652.87 -182.82 2.39 0
+clock 12:00
+weather am_sunny
+empty on
+camera -652.87 -181.72 3.95 0 180 30
+wait 8
+ready 60
+set upscaler_mode quality
+wait 6
+ready 60
+shot rosto-quality
+wait 2
+set upscaler_mode balanced
+wait 6
+ready 60
+shot rosto-balanced
+wait 2
+set upscaler_mode native
+wait 6
+ready 60
+shot rosto-native
+wait 2
+set upscaler_mode quality
+player hide
+camera -652.87 -182.82 5.5 -4 90
+wait 5
+freeze on
+ready 120
+wait 10
+measure dia-quality-1 15
+measure dia-quality-2 15
+film dia-quality 240 40 -652.87/-182.82/5.5/-4/90 -652.87/-174.82/5.5/-4/30
+freeze off
+camera off
+go noite -668.0 125.0 3.0 0
+clock 21:00
+camera -668.0 125.0 5.5 -4 180
+wait 5
+freeze on
+ready 120
+wait 10
+measure noite-quality-1 15
+measure noite-quality-2 15
+set upscaler_mode native
+camera -668.0 125.0 5.5 -4 180
+wait 6
+ready 60
+film noite-native 240 40 -668.0/125.0/5.5/-4/180 -667.5/113.0/5.5/-4/150
+set upscaler_mode quality
+camera -668.0 125.0 5.5 -4 180
+wait 6
+ready 60
+film noite-quality 240 40 -668.0/125.0/5.5/-4/180 -667.5/113.0/5.5/-4/150
+set upscaler_mode balanced
+camera -668.0 125.0 5.5 -4 180
+wait 6
+ready 60
+film noite-balanced 240 40 -668.0/125.0/5.5/-4/180 -667.5/113.0/5.5/-4/150
+set upscaler_mode balanced
+camera -668.0 125.0 5.5 -4 180
+wait 6
+measure noite-balanced 15
+set upscaler_mode quality
+freeze off
+camera off
+go rua -652.87 -182.82 2.39 0
+clock 12:00
+empty off
+camera -652.87 -182.82 5.5 -4 90
+ready 120
+wait 20
+measure rua-quality 30

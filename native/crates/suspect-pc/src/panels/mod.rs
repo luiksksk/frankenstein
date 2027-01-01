@@ -5,6 +5,7 @@
 pub(crate) mod awards;
 mod awards_glyphs;
 pub(crate) mod building;
+pub(crate) mod cross;
 mod f1;
 pub(crate) use f1::{benchmark_goes_on, set_by_rows};
 pub(crate) use f1::base::rig::{on_wine, windows_build};
@@ -25,7 +26,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use suspect_input::{Asked, mnk, pad};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VSC_TO_VK_EX, MapVirtualKeyW};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, MAPVK_VSC_TO_VK_EX, MapVirtualKeyW, VK_SHIFT};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClientRect, HTCLIENT, IDC_ARROW, LoadCursorW, SetCursor, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_SETCURSOR, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP,
@@ -241,8 +242,12 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
             true
         }
         WM_KEYDOWN | WM_SYSKEYDOWN if ours && wparam == F11 => {
-            if !again {
-                screenshot::take_apart();
+            // SAFETY: a plain question: the key as it was when this message was sent.
+            let shift = unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0;
+            match (again, shift) {
+                (true, _) => {}
+                (_, true) => screenshot::aim(),
+                _ => screenshot::take_apart(),
             }
             true
         }
@@ -406,8 +411,8 @@ struct Panels {
     limits: bool,
     /// The frame rate is, while there are no figures.
     rate: Option<overlay::line::Line>,
-    /// The panels as they were painted last: the menu, the figures, a notice, what limits the frames, the achievements' page or the frame rate.
-    painted: [Option<Arc<Pane>>; 6],
+    /// The panels as they were painted last: the menu, the figures, a notice, what limits the frames, the achievements' page, the frame rate, or the cross hair.
+    painted: [Option<Arc<Pane>>; 7],
     /// The size of the picture they were painted for.
     picture: [u32; 2],
     failed: bool,
@@ -474,7 +479,9 @@ impl Panels {
         let menu_changed = std::mem::replace(&mut self.menu, menu) != menu || another && open();
         // (Without a picture nobody would see it: it waits.)
         let notice_changed = picture[0] != 0 && (self.notices.turn(now) || another);
-        if !menu_changed && !awards_changed && !figures_due && !notice_changed && !another_kind {
+        let cross = cross::seen();
+        let cross_changed = cross != self.painted[6].is_some() || cross && another;
+        if !menu_changed && !awards_changed && !figures_due && !notice_changed && !another_kind && !cross_changed {
             return;
         }
         (self.figures, self.limits) = (figures, limits);
@@ -483,6 +490,9 @@ impl Panels {
         }
         if picture[0] == 0 {
             return;
+        }
+        if cross_changed {
+            self.painted[6] = cross.then(|| Arc::new(cross::pane(picture)));
         }
         if menu_changed {
             let began = Instant::now();

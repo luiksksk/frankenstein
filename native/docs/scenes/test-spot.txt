@@ -12,6 +12,10 @@
 #   wait SECONDS                nothing for that long
 #   ready SECONDS               until the PC renderer has every pipeline it asked for, at most that long
 #   measure NAME SECONDS        how many frames a second those seconds have (1 to 60), in the log
+#   film NAME FRAMES EVERY X/Y/Z/PITCH/HEADING X/Y/Z/PITCH/HEADING
+#                               the scene's camera goes from the first pose to the second in so many frames, the same step in each however
+#                               long it takes, and every so many (0: never) are written as NAME-<frame>.png: two settings in motion, compared
+#   calls NUMBER                so many calls with nothing to draw behind each mesh draw (0 to 16, 0 at the start): what those calls cost
 #   shot NAME                   a frame shown from now on, written in full size to NAME.png in the shots folder
 #   freeze [on|off]             stands the world still (time and wind stopped, the frame still drawn) or lets it run; it waits for a save
 #                               the title is writing

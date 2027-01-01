@@ -14,8 +14,8 @@
 //! other views made for one draw.
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use windows::Win32::Foundation::RECT;
@@ -31,8 +31,9 @@ use super::flat;
 use super::kept::Kept;
 use super::clock;
 use super::crash;
-use super::layouts::{Bound, Range, Tracker};
+use super::layouts::{Bound, Layout, Range, Tracker};
 use super::listing;
+use super::pixel;
 use super::pipelines::{Made, Rectangles};
 use super::plan::{Plan, Run, Source, StagePlan, WordsAt};
 use super::programs::{Program, Programs};
@@ -55,6 +56,17 @@ use crate::title::get;
 const PIECE: u64 = 64 << 10;
 /// Zeros that stand for constants and raw bytes nobody bound.
 const NOTHING: u64 = 1 << 20;
+/// Calls with nothing to draw recorded behind every mesh draw whose numbers the card reads. Only a test scene asks for any (its `calls`).
+static AGAIN: AtomicU32 = AtomicU32::new(0);
+/// Bytes of zeros those calls read their numbers from, and how far apart they do.
+const ZEROS: u64 = 64 << 10;
+const ZERO_STEP: u64 = 64;
+
+/// So many calls of nothing behind each mesh draw, from the next one recorded on.
+pub(crate) fn calls_again(n: u32) {
+    AGAIN.store(n, Relaxed);
+}
+
 /// No slot, no place, no value.
 const NONE: u32 = u32::MAX;
 /// Bytes that are written down of what a program that is looked at reads.
@@ -165,6 +177,8 @@ pub(crate) struct Renderer {
     /// Indirect arguments: draws, indexed draws, dispatches, mesh draws.
     signatures: [ID3D12CommandSignature; 4],
     nothing: Mapped,
+    /// Zeros in the card's memory, for [`calls_again`].
+    zeros: OnceLock<Option<ID3D12Resource>>,
     /// For what mesh programs hand on, where the card has no mesh shaders.
     flat: Option<flat::Room>,
     pub(crate) kept: Kept,
@@ -293,6 +307,7 @@ impl Renderer {
             ],
             pieces: Blocks::new((views.tables.bytes - WORDS) / PIECE),
             nothing: Mapped::new(device, NOTHING)?,
+            zeros: OnceLock::new(),
             flat: if flat { Some(flat::Room::new(device)?) } else { None },
             kept: Kept::new(space.clone()),
             rays: Rays::new(device, space.mapper())?,
@@ -494,6 +509,28 @@ const FAR_WINDOWS: u64 = 0xa09d_cf11_2c93_45a7;
 /// flash at night). Found by BUZZARDGTA, the wait by Obuk0: VODKA 0.9.0 (`larp-gpu`, #4360), GPL-3.0-or-later.
 fn waits_for_windows(pixel: Option<u64>, work: Work) -> bool {
     pixel == Some(FAR_WINDOWS) && matches!(work, Work::Indirect { .. })
+}
+
+/// The programs that make a picture on the card and pack it into blocks: the one that paints a tile of the ground, the one that puts a skin together,
+/// the packers (BC1 fast and slow, BC3, BC5, BC7), and the two that spread what clothes leave on the skin over the gaps of its map and copy it.
+const PAINTS_A_TILE: u64 = 0x7684_dd77_8f02_c82f;
+const MAKES_BLOCKS: [u64; 8] = [
+    0x829c_b781_768e_05c0,
+    0x542c_f11d_9113_c8ad,
+    0x4e29_6b18_85c3_7b29,
+    0x9598_8cc1_e16f_1d89,
+    0xa2fb_d6dd_5d79_1513,
+    0xba2e_a928_faff_d2b0,
+    0x6c41_60ea_b4a5_73bb,
+    0xdc33_a831_d92a_ddd1,
+];
+
+/// Whether a draw or dispatch waits for all in front of it because it makes blocks. Tile after tile and map after map go through the same few textures:
+/// painted, packed, copied to where they stay. The engine's own barriers do not hold these steps apart, and single blocks of one map stood in another
+/// (coloured squares on the ground, blocks in tattoos). [`Recorder::texels`] waits for what was packed. Found by thelunt, after FrameHarbor's for
+/// tattoos; Darner's (`f474a841`, `d7210b75`), GPL-3.0-or-later.
+fn waits_for_blocks([compute, _, pixel]: [Option<u64>; 3], dispatch: bool) -> bool {
+    if dispatch { compute.is_some_and(|hash| MAKES_BLOCKS.contains(&hash)) } else { pixel == Some(PAINTS_A_TILE) }
 }
 
 /// The kinds of the work before a run's draws ([`clock`]).
@@ -789,6 +826,15 @@ impl Recorder {
             && let Some(open) = &mut self.open
         {
             clock.mark(open, kind, name);
+        }
+    }
+
+    /// With the clock's third way ([`clock::APART`]) a dispatch of another program waits until the card is through with all before it, so that its time is
+    /// its own: without that, programs that run beside each other count for the last of them.
+    #[inline]
+    fn apart(&self, list: &ID3D12GraphicsCommandList7, kind: u64) {
+        if clock::wanted() == clock::APART && self.open.as_ref().is_some_and(|open| open.marks.last() != Some(&kind)) {
+            super::rays::barrier(list);
         }
     }
 
@@ -1248,10 +1294,11 @@ impl Recorder {
                 self.write_down(Pipe::Graphics, "LEFT OUT (arguments)", None, None, None);
                 return;
             }
-            if waits_for_windows(self.hashes()[2], work) || self.program.as_ref().is_some_and(|(_, program)| program.in_turn) {
+            if waits_for_windows(self.hashes()[2], work) || waits_for_blocks(self.hashes(), false) || self.program.as_ref().is_some_and(|(_, program)| program.in_turn) {
                 self.tracker.memory();
             }
             self.tracker.emit(&list);
+            let looked = if pixel::on() { self.look_before(&list, Pipe::Graphics, made) } else { None };
             let counted = if listing::on() { listing::count(&list) } else { None };
             let mut drawn = true;
             let began = slow::begins();
@@ -1268,6 +1315,9 @@ impl Recorder {
             }
             if !drawn {
                 return;
+            }
+            if let Some(before) = looked {
+                self.look_after(&list, Pipe::Graphics, made, &before, format!("{work:?}"));
             }
             if listing::on() {
                 let (what, from) = match work {
@@ -1393,12 +1443,16 @@ impl Recorder {
             let list = self.list();
             if clock::running().is_some() || crash::on() {
                 let names = self.program.as_ref().map(|(_, p)| p.names()).unwrap_or_default();
+                self.apart(&list, object as u64);
                 self.mark(object as u64, || names.clone());
             }
             if !self.arguments(&list, pipe, made, 0) {
                 r.counts.left_out.fetch_add(1, Relaxed);
                 self.write_down(pipe, "LEFT OUT (arguments)", None, None, None);
                 return;
+            }
+            if waits_for_blocks(self.hashes(), true) {
+                self.tracker.memory();
             }
             self.tracker.emit(&list);
             let role = self.role();
@@ -1414,6 +1468,7 @@ impl Recorder {
             if groups != asked {
                 r.why_of("the screen's particles asked for more groups than a card may be given", || format!("{asked:?}, run as {groups:?}"));
             }
+            let looked = if pixel::on() { self.look_before(&list, pipe, made) } else { None };
             let began = slow::begins();
             match indirect {
                 None => list.Dispatch(groups[0], groups[1], groups[2]),
@@ -1431,6 +1486,9 @@ impl Recorder {
                 }
             }
             slow::is_over(began, || format!("to dispatch {} ({pipe:?}, {indirect:x?})", made.past()));
+            if let Some(before) = looked {
+                self.look_after(&list, pipe, made, &before, indirect.map_or_else(|| format!("{groups:?}"), |a| format!("at {a:#x}")));
+            }
             if listing::on() {
                 let what = indirect.map_or_else(|| format!("dispatch {} {} {}", groups[0], groups[1], groups[2]), |a| format!("dispatch at {a:#x}"));
                 self.write_down(pipe, &what, indirect.map(|a| (2, a)), Some((made, 0)), None);
@@ -1507,7 +1565,7 @@ impl Recorder {
             && let Some(open) = &mut self.open
         {
             let mut kind = DefaultHasher::new();
-            let by_program = clock::wanted() > 1;
+            let by_program = clock::wanted() == 2;
             (self.targets_of, by_program.then_some(self.object)).hash(&mut kind);
             let (bound, program) = (&self.bound, &self.program);
             clock.mark(open, kind.finish() | 1 << 63, || {
@@ -1542,6 +1600,18 @@ impl Recorder {
         // SAFETY: a live buffer, a signature of ours; the caller's list.
         unsafe { list.ExecuteIndirect(&r.signatures[kind], 1, buffer, at, None, 0) };
         self.tally.indirect += 1;
+        let again = AGAIN.load(Relaxed);
+        if again != 0
+            && kind == 3
+            && r.flat.is_none()
+            && let Some(zeros) = r.zeros.get_or_init(|| super::sheet::buffer(&r.device, ZEROS, D3D12_HEAP_TYPE_DEFAULT).inspect_err(|e| tracing::warn!("calls of nothing: {e}")).ok())
+        {
+            for n in 0..u64::from(again) {
+                let at = (self.tally.indirect as u64 * u64::from(again) + n) * ZERO_STEP % ZEROS;
+                // SAFETY: as above; new memory is zeros, and nothing ever writes this.
+                unsafe { list.ExecuteIndirect(&r.signatures[kind], 1, zeros, at, None, 0) };
+            }
+        }
         true
     }
 
@@ -1687,21 +1757,108 @@ impl Recorder {
             all.extend(self.bound.iter().map(|b| (b.tex.id, "drawn into".to_owned())));
         }
         // SAFETY: the caller's.
+        all.extend(unsafe { self.writes(pipe, made) });
+        let names = || self.program.as_ref().map_or_else(|| "?".to_owned(), |(_, p)| p.names());
+        for (id, how) in all.iter().filter(|(id, _)| listing::watched(*id)) {
+            tracing::info!("PC renderer: watched: tex{id} {how} in frame {} by {} {call} (list {})", self.r.space.frames(), names(), self.number);
+        }
+    }
+
+    /// The textures the call's shaders may write, by number, and where the program has each.
+    ///
+    /// # Safety
+    /// As [`Self::draw`].
+    unsafe fn writes(&mut self, pipe: Pipe, made: &Made) -> Vec<(u32, String)> {
+        let mut all: Vec<(u32, String)> = Vec::new();
+        // SAFETY: the caller's.
         unsafe {
-            let Some(roots) = pipe.roots(self.ctx) else { return };
+            let Some(roots) = pipe.roots(self.ctx) else { return all };
             let n = usize::from(pipe != Pipe::Graphics);
             let plan = made.plan.clone();
             let views = plan.stages.iter().flat_map(|s| &s.uavs).flat_map(|run| &run.views).map(|(_, v)| (v.slot, v.entry, "u"));
             for (slot, entry, how) in views.chain(plan.slot_entries.iter().map(|&(slot, entry)| (slot, entry, "n"))) {
                 let says = self.of_entry(n, &roots, slot, entry);
-                let number = says.strip_prefix("tex").and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
+                // (Behind "~" stands what our slot shows, where the record names something else.)
+                let named = says.rsplit_once("~tex").map(|(_, t)| t).or_else(|| says.strip_prefix("tex"));
+                let number = named.and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
                 all.extend(number.map(|id| (id, format!("{how}{slot}.{entry}"))));
             }
         }
-        let names = || self.program.as_ref().map_or_else(|| "?".to_owned(), |(_, p)| p.names());
-        for (id, how) in all.iter().filter(|(id, _)| listing::watched(*id)) {
-            tracing::info!("PC renderer: watched: tex{id} {how} in frame {} by {} {call} (list {})", self.r.space.frames(), names(), self.number);
+        all
+    }
+
+    /// In front of a call, behind its barriers: keeps the texel somebody looks at ([`pixel`]) of every texture the call may change. Everything is for
+    /// the call as it was.
+    ///
+    /// # Safety
+    /// As [`Self::draw`]; `list` is the one that is open.
+    unsafe fn look_before(&mut self, list: &ID3D12GraphicsCommandList7, pipe: Pipe, made: &Made) -> Option<pixel::Before> {
+        let mut parts: Vec<pixel::Part> = Vec::new();
+        if pipe == Pipe::Graphics {
+            parts.extend(self.bound.iter().filter(|b| b.layout == Layout::Target).filter_map(|b| pixel::part(&b.tex, b.range)));
+        } else {
+            // SAFETY: the caller's.
+            for (id, _) in unsafe { self.writes(pipe, made) } {
+                if parts.iter().all(|p| p.tex.id != id) {
+                    parts.extend(self.tracker.written_part(id).and_then(|(tex, range)| pixel::part(&tex, range)));
+                }
+            }
         }
+        if parts.is_empty() {
+            return None;
+        }
+        // SAFETY: the caller's.
+        let places = unsafe { self.texels_looked_at(list, &parts) };
+        if pipe == Pipe::Graphics {
+            self.tracker.bind(&self.bound);
+        }
+        self.tracker.emit(list);
+        Some(pixel::Before::new(parts, places))
+    }
+
+    /// Behind the call: the same texels again, and the call is written down.
+    ///
+    /// # Safety
+    /// As [`Self::look_before`].
+    unsafe fn look_after(&mut self, list: &ID3D12GraphicsCommandList7, pipe: Pipe, made: &Made, before: &pixel::Before, call: String) {
+        // SAFETY: the caller's.
+        let (after, reads) = unsafe { (self.texels_looked_at(list, &before.parts), self.reads(pipe, made)) };
+        let programs = self.program.as_ref().map_or_else(|| "?".to_owned(), |(_, p)| p.names());
+        pixel::say(self.number, before, &after, programs, call, reads);
+    }
+
+    /// Copies the texels of these parts. What the parts are afterwards waits for the next barriers.
+    ///
+    /// # Safety
+    /// `list` is the one that is open.
+    unsafe fn texels_looked_at(&mut self, list: &ID3D12GraphicsCommandList7, parts: &[pixel::Part]) -> Vec<Option<u32>> {
+        parts.iter().for_each(|p| self.tracker.visit(&p.tex, p.range));
+        self.tracker.emit(list);
+        // SAFETY: the caller's; the parts are at home.
+        let places = unsafe { pixel::take(list, parts) };
+        parts.iter().for_each(|p| self.tracker.after_visit(&p.tex, p.range));
+        places
+    }
+
+    /// The textures and buffers a call's shaders read, for people.
+    ///
+    /// # Safety
+    /// As [`Self::draw`].
+    unsafe fn reads(&mut self, pipe: Pipe, made: &Made) -> String {
+        let mut all = String::new();
+        // SAFETY: the caller's.
+        unsafe {
+            let Some(roots) = pipe.roots(self.ctx) else { return all };
+            let n = usize::from(pipe != Pipe::Graphics);
+            let plan = made.plan.clone();
+            for (_, v) in plan.stages.iter().flat_map(|s| &s.srvs).flat_map(|run| &run.views) {
+                all.push_str(&format!(" t{}.{}={}", v.slot, v.entry, self.of_entry(n, &roots, v.slot, v.entry)));
+            }
+            for &(slot, entry) in &plan.slot_entries {
+                all.push_str(&format!(" n{slot}.{entry}={}", self.of_entry(n, &roots, slot, entry)));
+            }
+        }
+        all
     }
 
     /// What an entry of a table shows, for people.

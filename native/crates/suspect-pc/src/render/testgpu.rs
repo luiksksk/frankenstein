@@ -33,6 +33,23 @@ pub(crate) fn committed(device: &ID3D12Device, heap: D3D12_HEAP_TYPE, bytes: u64
     r.expect("a buffer")
 }
 
+/// A device of the Direct3D in a folder (`SUSPECT_TEST_D3D12=<folder with D3D12Core.dll>`, of the version `SUSPECT_TEST_D3D12_VERSION` or 620), for a
+/// Windows whose own is too old for the lists the renderer records.
+unsafe fn of_folder(folder: &str) -> Result<ID3D12Device, String> {
+    let version = std::env::var("SUSPECT_TEST_D3D12_VERSION").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(620);
+    let folder = std::ffi::CString::new(folder).map_err(|e| e.to_string())?;
+    let mut asked: Option<ID3D12SDKConfiguration1> = None;
+    let mut device: Option<ID3D12Device> = None;
+    // SAFETY: plain creations; the text lives for the call.
+    unsafe {
+        D3D12GetInterface(&CLSID_D3D12SDKConfiguration, &mut asked).map_err(|e| format!("no choice of Direct3D: {e}"))?;
+        let factory: ID3D12DeviceFactory =
+            asked.ok_or("no choice of Direct3D")?.CreateDeviceFactory(version, windows::core::PCSTR(folder.as_ptr().cast())).map_err(|e| format!("not {folder:?}, {version}: {e}"))?;
+        factory.CreateDevice(None, D3D_FEATURE_LEVEL_12_1, &mut device).map_err(|e| format!("no device: {e}"))?;
+    }
+    device.ok_or_else(|| "no device".to_owned())
+}
+
 impl Gpu {
     /// `None` without a card (the test passes by).
     pub(crate) fn get() -> Option<Gpu> {
@@ -56,7 +73,10 @@ impl Gpu {
                     let card = (0..).map_while(|i| factory.EnumAdapters1(i).ok()).find(named).expect("a card of that name");
                     D3D12CreateDevice(&card, windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0, &mut device).ok()?;
                 }
-                Err(_) => D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_1, &mut device).ok()?,
+                Err(_) => match std::env::var("SUSPECT_TEST_D3D12") {
+                    Ok(folder) => device = Some(of_folder(&folder).expect("the Direct3D asked for")),
+                    Err(_) => D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_1, &mut device).ok()?,
+                },
             }
             let device = device?;
             super::older::look(&device);

@@ -6,7 +6,9 @@ A PR that adds, moves or removes a crate, app, tool, top-level doc or `docs/` pa
 
 ## Rules and status
 
-- `AGENTS.md`: rules for contributors and agents. Topics: invariants, issues, duplicates, PR gate, project goals, non-goals, reviews, verdicts, release candidates, Forgejo API.
+- `AGENTS.md`: guide for agents and contributors of Frankenstein (Portuguese). Topics: rules, where things are, building, tests, what was learned.
+- `CLAUDE.md`: points Claude Code to `AGENTS.md`. Topics: agents.
+- `docs/DARNER-AGENTS.md`: Darner's own rules, kept for what they say of the code. Topics: invariants, blob scoping, platform gating, reviews.
 - `CONTRIBUTING.md`: PR rules and the checks to run before a PR. Topics: cargo checks, tests, platform gating, cache impact, maintainers, triage queues.
 - `.github/PULL_REQUEST_TEMPLATE.md`: the PR description form. Topics: should this land, cache impact, evidence, testing boxes.
 - `.github/ISSUE_TEMPLATE/`: issue forms. Topics: bug report form, feature request form.
@@ -14,6 +16,7 @@ A PR that adds, moves or removes a crate, app, tool, top-level doc or `docs/` pa
 - `CARRY.md`: earlier Darner features still to bring to `base-next`. Topics: port PRs, carry list, switches.
 - `PARITY.md`: checks before `base-next` replaces `main`. Topics: parity checklist, switch-over.
 - `README.md`: overview and building from source. Topics: build, runtime files, Agility SDK, DLSS, FSR, SDL3, data and cache folders, licence.
+- `COMPILAR.md`: building a release by hand (Portuguese). Topics: build, engine, launcher, parts to compile with, updates.
 - `NOTICE.md`: upstream projects and licences. Topics: licence, upstream, attribution.
 - `CREDITS.md`: contributors. Topics: credits, authors.
 - `THIRD-PARTY-NOTICES.md`: licence texts for code adapted from other projects. Topics: licence, BCPack BC2, attribution.

@@ -91,6 +91,24 @@ pub(crate) fn take_apart() {
     panels::notice("Diagnostico", format!("Gravando em {}", path.parent().unwrap_or(Path::new("")).display()));
 }
 
+/// Shift and F11 point at a fault of the picture: the first time a cross hair comes, the second time the story of the pixel under it is written down
+/// (`render/pixel.rs`), beside a picture.
+pub(crate) fn aim() {
+    use panels::cross;
+    if !cross::seen() {
+        cross::show(true);
+        return panels::notice("Inspetor de pixel", "Ponha a mira em cima do defeito e aperte Shift+F11 de novo");
+    }
+    cross::show(false);
+    let Some(path) = begin() else { return panels::notice("Inspetor de pixel", "Espere a foto anterior ficar pronta") };
+    let said = if crate::render::pixel_story(&path.with_extension("")) {
+        format!("Gravando em {}. O jogo fica lento por alguns segundos", path.parent().unwrap_or(Path::new("")).display())
+    } else {
+        "Ainda gravando o anterior".to_owned()
+    };
+    panels::notice("Inspetor de pixel", said);
+}
+
 /// The same; the path it will have, or none if there is one under way or it cannot be.
 fn begin() -> Option<PathBuf> {
     if UNDER_WAY.swap(true, Relaxed) {

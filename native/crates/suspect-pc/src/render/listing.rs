@@ -217,7 +217,7 @@ fn textures_in(call: &str) -> impl Iterator<Item = u32> {
 pub(super) fn file(t: &FileTexture) -> String {
     let at = t.resource().as_raw() as usize;
     let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(l) = now.as_mut() else { return "file".into() };
+    let Some(l) = now.as_mut() else { return super::pixel::file(t).unwrap_or_else(|| "file".into()) };
     let n = l.files.iter().position(|(f, _)| *f == at).unwrap_or_else(|| {
         l.files.push((at, t.clone()));
         l.files.len() - 1

@@ -1,0 +1,23 @@
+# Latencia do XeSS frame generation: rua com transito de dia e rua de noite, tudo em movimento.
+set upscaler fsr
+set upscaler_mode quality
+go dia -652.87 -182.82 2.39 0
+clock 12:00
+weather am_sunny
+camera -652.87 -182.82 5.5 -4 90
+ready 120
+wait 20
+measure dia-1 30
+measure dia-2 30
+shot dia
+wait 2
+camera off
+go noite -668.0 125.0 3.0 0
+clock 21:00
+camera -668.0 125.0 5.5 -4 180
+ready 120
+wait 20
+measure noite-1 30
+measure noite-2 30
+shot noite
+wait 2

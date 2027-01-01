@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+use super::picture::{LIGHT, LIGHT_BEFORE};
 use super::{State, menu};
 use crate::panels::f1::base::rig;
 
@@ -761,13 +762,18 @@ fn an_old_radeons_first_start_is_set_up_once_and_only_where_nothing_is_set() {
     first_start_of(&file, &pc(rig::AMD, "Radeon RX 570 Series"));
     assert_eq!((has("upscaler_mode").as_deref(), has("texture_detail").as_deref()), (Some("performance"), Some("2 levels down")));
     assert_eq!(super::menu_values(&file).get("console").map(String::as_str), Some("series-s"));
+    // (As the preset "light", which the menu can take back.)
+    assert_eq!((has("draw_distance").as_deref(), has("crowd_density").as_deref(), has("traffic_density").as_deref()), (Some("40%"), Some("40%"), Some("40%")));
+    assert_eq!(super::menu_values(&file).get("picture_preset").map(String::as_str), Some("light"));
+    assert_eq!(super::menu_values(&file).get(LIGHT_BEFORE).map(String::as_str), Some("draw_distance:default,crowd_density:default,traffic_density:default"));
     assert!(!offer_due(&super::menu_values(&file)), "once");
     // Whoever has chosen a picture keeps it.
     std::fs::remove_dir_all(&folder).unwrap();
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(&file, "upscaler_mode = native\n").unwrap();
     first_start_of(&file, &pc(rig::AMD, "Radeon RX 570 Series"));
-    assert_eq!((has("upscaler_mode").as_deref(), has("texture_detail")), (Some("native"), None));
+    assert_eq!((has("upscaler_mode").as_deref(), has("texture_detail"), has("crowd_density")), (Some("native"), None, None));
+    assert!(!super::menu_values(&file).contains_key("picture_preset"));
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
@@ -807,6 +813,11 @@ fn write_first_start(
     }
     if write.iter().any(|(k, _)| *k != rig::CONSOLE_ROW) {
         super::save(settings, &file.text())?;
+    }
+    // (The menu shows it as the preset it is, and the next preset puts these rows back.)
+    if LIGHT.iter().all(|row| write.contains(row)) {
+        values.insert(super::picture::PRESET.to_owned(), "light".to_owned());
+        values.insert(LIGHT_BEFORE.to_owned(), LIGHT.map(|(key, _)| format!("{key}:default")).join(","));
     }
     values.insert(rig::AUTO_KEY.to_owned(), rig::auto_mark_value(rec.tier, &write));
     Ok(write)

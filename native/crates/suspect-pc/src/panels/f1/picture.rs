@@ -45,9 +45,9 @@ const PRESETS: &[(&str, Preset)] = &[
 
 /// What "light" sets besides, for old cards and processors: the world's details end nearer, small objects sooner, and fewer people and vehicles are about.
 /// No other preset has these rows, so the next one puts back what they were before ([`LIGHT_BEFORE`]).
-const LIGHT: [(&str, &str); 3] = [("draw_distance", "40%"), ("crowd_density", "40%"), ("traffic_density", "40%")];
+pub(super) const LIGHT: [(&str, &str); 3] = [("draw_distance", "40%"), ("crowd_density", "40%"), ("traffic_density", "40%")];
 /// In the menu's own file: the rows "light" changed, each with what it was before (`crowd_density:default,draw_distance:80%`).
-const LIGHT_BEFORE: &str = "light_before";
+pub(super) const LIGHT_BEFORE: &str = "light_before";
 
 /// The rows in [`LIGHT_BEFORE`]'s value with what "light" set and what was before. What is no such row is left out.
 fn before_light(kept: &str) -> Vec<(&'static str, &'static str, String)> {

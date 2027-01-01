@@ -394,6 +394,8 @@ impl Tier {
 pub struct Recommendation {
     /// What is known of this very card, which goes before what its tier gives ([`base_picks`]).
     pub card: Option<&'static Card>,
+    /// An old Radeon: what the preset "light" has less to draw goes with it.
+    pub light: bool,
     /// The tier the settings are for: [`Recommendation::budget_tier`] after the caps.
     pub tier: Tier,
     /// The tier the budget alone gives.
@@ -712,6 +714,7 @@ pub fn recommend(hw: &Hardware) -> Recommendation {
     all.extend(extra);
     Recommendation {
         card,
+        light: hw.gpu.as_ref().is_some_and(|gpu| gpu.old_radeon().is_some()),
         tier,
         budget_tier,
         budget_mb,
@@ -876,6 +879,7 @@ pub fn base_picks(rec: &Recommendation) -> Vec<(&'static str, &'static str)> {
         (FRAMEGEN_ROW, framegen),
         (TEXTURE_ROW, texture),
     ];
+    picks.extend(crate::panels::f1::picture::LIGHT.iter().filter(|_| rec.light));
     let known = rec.card.map_or(&[][..], |card| card.settings);
     picks.retain(|(key, _)| known.iter().all(|(k, _)| k != key));
     picks.extend(known);
@@ -886,9 +890,8 @@ pub fn base_picks(rec: &Recommendation) -> Vec<(&'static str, &'static str)> {
 /// How [`to_write`] treats the player's saved rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fill {
-    /// Only rows the player has not saved. The picture rows (the ones a Darner preset sets: the
-    /// console, the output size, the upscaler's mode, texture detail) go together: one of them
-    /// saved keeps all of them as the player has them.
+    /// Only rows the player has not saved. The picture rows (the ones a preset sets: all but
+    /// frame generation) go together: one of them saved keeps all of them as the player has them.
     Unset,
     /// Every row of the recommendation (the player asked to apply it).
     All,
@@ -896,7 +899,7 @@ pub enum Fill {
 
 /// Whether `key` is one of the rows a Darner preset sets.
 fn picture_row(key: &str) -> bool {
-    matches!(key, CONSOLE_ROW | RESOLUTION_ROW | MODE_ROW | TEXTURE_ROW)
+    key != FRAMEGEN_ROW && ROWS.contains(&key)
 }
 
 /// The value saved for `key` in `lines` (its last line).
@@ -1303,12 +1306,12 @@ mod tests {
     #[test]
     fn an_rx_570_begins_small() {
         let picks = |vendor, name, mb| base_picks(&recommend(&pc(vendor, name, mb))).into_iter().map(|(_, value)| value).collect::<Vec<_>>();
-        assert_eq!(picks(AMD, "Radeon RX 570 Series", 4096), ["series-s", "1920x1080", "performance", "off", "2 levels down"]);
-        assert_eq!(picks(AMD, "Radeon RX 570 Series", 8192), ["series-s", "1920x1080", "performance", "off", "1 level down"]);
-        assert_eq!(picks(AMD, "Radeon RX 580 Series", 8192), ["series-s", "1920x1080", "performance", "off", "1 level down"]);
-        assert_eq!(picks(AMD, "Radeon RX 560 Series", 4096), ["series-s", "1920x1080", "ultra performance", "off", "2 levels down"]);
+        assert_eq!(picks(AMD, "Radeon RX 570 Series", 4096), ["series-s", "1920x1080", "performance", "off", "2 levels down", "40%", "40%", "40%"]);
+        assert_eq!(picks(AMD, "Radeon RX 570 Series", 8192), ["series-s", "1920x1080", "performance", "off", "1 level down", "40%", "40%", "40%"]);
+        assert_eq!(picks(AMD, "Radeon RX 580 Series", 8192), ["series-s", "1920x1080", "performance", "off", "1 level down", "40%", "40%", "40%"]);
+        assert_eq!(picks(AMD, "Radeon RX 560 Series", 4096), ["series-s", "1920x1080", "ultra performance", "off", "2 levels down", "40%", "40%", "40%"]);
         // The others' stay as they were.
-        assert_eq!(picks(AMD, "AMD Radeon RX 7600", 8192)[2], "quality");
+        assert_eq!(picks(AMD, "AMD Radeon RX 7600", 8192)[2..], ["quality", "off", "1 level down"]);
         assert_eq!(picks(NVIDIA, "NVIDIA GeForce RTX 3060 Ti", 8192)[2], "performance");
     }
 }

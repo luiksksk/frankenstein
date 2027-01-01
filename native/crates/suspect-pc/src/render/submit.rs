@@ -317,6 +317,10 @@ impl Submission {
         let _ = self.mapper.before(queue);
         if which == 0 {
             super::lead::sent(g.signalled + 1);
+            if let Some(clock) = clock::running() {
+                let first = g.ran.len() - g.group.len();
+                g.ran[first..].iter().for_each(|&(number, _)| clock.handed(number));
+            }
         }
         // SAFETY: closed lists of the queue's kind, which nobody records into before the card is through with them.
         unsafe { queue.ExecuteCommandLists(&g.group) };

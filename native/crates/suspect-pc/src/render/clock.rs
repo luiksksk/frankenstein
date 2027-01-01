@@ -5,10 +5,16 @@
 //! A list takes a timestamp of the card's wherever the kind of its work changes, and one at its end. When the card is through with it
 //! ([`super::submit`] knows), the time between two of them is added to what the work was. Nothing waits for a timestamp. Work of two kinds that
 //! overlaps on the card counts for the later one, and a queue's time holds whatever the other queue's work took from it.
+//!
+//! Between two lists the graphics queue may stand still. Each list's moment of being handed over is kept, in the card's own time: a pause until then had
+//! nothing to do (the processor was late), what is left of it is work that was there and had to wait, for copies, for memory or for the window
+//! ([`Clock::pauses`]). What others give the queue between our lists, a generator of pictures for one, looks like a pause too.
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use windows::Win32::Graphics::Direct3D12::*;
+use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
 use super::recorder::Open;
 use crate::d3d::err;
@@ -39,13 +45,58 @@ pub(crate) struct Clock {
     seen: usize,
     /// Ticks of a millisecond.
     rate: f64,
+    /// A queue to ask how the card's time goes with the processor's, and what it said last.
+    queue: ID3D12CommandQueue,
+    both: Mutex<Both>,
+    /// When each list was handed over, by the processor's count (0: nobody said).
+    handed: Vec<AtomicU64>,
     sums: Mutex<Sums>,
     names: Mutex<HashMap<u64, String>>,
+}
+
+/// The same moment by the card's count and by the processor's, and ticks of the card's to one of the processor's.
+#[derive(Clone, Copy, Default)]
+struct Both {
+    card: u64,
+    processor: u64,
+    ticks: f64,
+}
+
+impl Both {
+    fn on_the_card(&self, processor: u64) -> u64 {
+        (self.card as f64 + (processor as f64 - self.processor as f64) * self.ticks).max(0.0) as u64
+    }
+}
+
+fn processor_now() -> u64 {
+    let mut now = 0;
+    // SAFETY: a plain question with room for the answer.
+    unsafe { QueryPerformanceCounter(&mut now) };
+    now as u64
+}
+
+/// Of a pause from `last` to `from`, before a list that was handed over at `handed`: how long there was nothing to do, and how long there was.
+fn split(last: u64, from: u64, handed: u64) -> (u64, u64) {
+    let pause = from.saturating_sub(last);
+    let empty = handed.saturating_sub(last).min(pause);
+    (empty, pause - empty)
+}
+
+/// Pauses of the graphics queue.
+#[derive(Default)]
+struct Pauses {
+    count: u64,
+    /// Nothing was there to do; something was, and had to wait.
+    empty: u64,
+    held: u64,
+    /// Both, by the first kind of work after it.
+    before: HashMap<u64, (u64, u64)>,
 }
 
 /// Since the last report.
 #[derive(Default)]
 struct Sums {
+    pauses: Pauses,
     frames: u64,
     queues: [Queue; 2],
     /// Ticks and stretches of a kind, by queue.
@@ -87,7 +138,27 @@ impl Clock {
             let (heap, answers) = (marks.ok_or("no timestamps")?, answers.ok_or("no room for timestamps")?);
             let mut seen = std::ptr::null_mut();
             answers.Map(0, None, Some(&mut seen)).map_err(err("timestamps for the processor"))?;
-            Ok(Clock { heap, answers, seen: seen as usize, rate, sums: Mutex::default(), names: Mutex::default() })
+            let handed = std::iter::repeat_with(AtomicU64::default).take(LISTS).collect();
+            let clock = Clock { heap, answers, seen: seen as usize, rate, queue, both: Mutex::default(), handed, sums: Mutex::default(), names: Mutex::default() };
+            clock.compare();
+            Ok(clock)
+        }
+    }
+
+    /// Asks anew how the two counts go together: they drift apart.
+    fn compare(&self) {
+        let (mut card, mut processor, mut a_second) = (0, 0, 0);
+        // SAFETY: plain questions with room for the answers.
+        let known = unsafe { QueryPerformanceFrequency(&mut a_second) != 0 && self.queue.GetClockCalibration(&mut card, &mut processor).is_ok() };
+        if known && a_second > 0 {
+            *lock(&self.both) = Both { card, processor, ticks: self.rate * 1000.0 / a_second as f64 };
+        }
+    }
+
+    /// List `number` goes to the card now.
+    pub(crate) fn handed(&self, number: usize) {
+        if let Some(at) = self.handed.get(number) {
+            at.store(processor_now(), Relaxed);
         }
     }
 
@@ -131,8 +202,17 @@ impl Clock {
             k.0 += at[i + 1].saturating_sub(at[i]);
             k.1 += 1;
         }
-        let q = &mut s.queues[queue];
         let (from, to) = (at[0], at[marks.len()]);
+        let (lists, last) = (s.queues[queue].lists, s.queues[queue].last);
+        let handed = self.handed[number].swap(0, Relaxed);
+        if queue == 0 && lists > 0 && from > last && handed > 0 {
+            let (empty, held) = split(last, from, lock(&self.both).on_the_card(handed));
+            let p = &mut s.pauses;
+            (p.count, p.empty, p.held) = (p.count + 1, p.empty + empty, p.held + held);
+            let b = p.before.entry(marks[0]).or_default();
+            *b = (b.0 + empty, b.1 + held);
+        }
+        let q = &mut s.queues[queue];
         if q.lists == 0 {
             (q.first, q.last) = (from, from);
         }
@@ -145,9 +225,28 @@ impl Clock {
         lock(&self.sums).frames += 1;
     }
 
+    /// The pauses of the graphics queue, per frame.
+    fn pauses(&self, p: &Pauses, frames: f64, names: &HashMap<u64, String>) -> String {
+        let ms = |ticks: u64| ticks as f64 / self.rate / frames;
+        let mut text = format!(
+            "the graphics queue stood still {:.2} ms a frame in {:.1} pauses: {:.2} ms with nothing to do, {:.2} ms with lists there that had to wait; before",
+            ms(p.empty + p.held),
+            p.count as f64 / frames,
+            ms(p.empty),
+            ms(p.held)
+        );
+        let mut before: Vec<_> = p.before.iter().collect();
+        before.sort_by_key(|(_, (empty, held))| std::cmp::Reverse(empty + held));
+        for (kind, &(empty, held)) in before.into_iter().take(8) {
+            text.push_str(&format!(" | {:.2} + {:.2} ms {}", ms(empty), ms(held), names.get(kind).map_or("?", |n| n.as_str())));
+        }
+        text
+    }
+
     /// The time since the last report, per frame.
-    pub(crate) fn line(&self) -> String {
+    pub(crate) fn line(&self) -> [String; 2] {
         let s = std::mem::take(&mut *lock(&self.sums));
+        self.compare();
         let names = lock(&self.names);
         let frames = s.frames.max(1) as f64;
         let ms = |ticks: u64| ticks as f64 / self.rate / frames;
@@ -171,7 +270,7 @@ impl Clock {
             }
             text.push(';');
         }
-        text
+        [text, self.pauses(&s.pauses, frames, &names)]
     }
 }
 
@@ -216,6 +315,45 @@ mod tests {
     use super::*;
     use windows::core::Interface;
 
+    #[test]
+    fn a_pause_is_the_processors_until_the_list_is_handed_over() {
+        // Handed over while the one before still ran: it waited for something else.
+        assert_eq!(split(100, 150, 40), (0, 50));
+        // In the middle of the pause, and as it ended (the two clocks are not quite the same, and it may look later than that).
+        assert_eq!([split(100, 150, 130), split(100, 150, 150), split(100, 150, 170)], [(30, 20), (50, 0), (50, 0)]);
+        assert_eq!(split(100, 90, 95), (0, 0));
+        let both = Both { card: 5000, processor: 200, ticks: 10.0 };
+        assert_eq!([both.on_the_card(200), both.on_the_card(203), both.on_the_card(190)], [5000, 5030, 4900]);
+    }
+
+    /// Two lists, and the second is handed over long after the card was through with the first.
+    #[test]
+    fn a_card_that_waits_for_the_processor_has_nothing_to_do() {
+        let Some(gpu) = Gpu::get() else { return };
+        let clock = Clock::new(&gpu.device).expect("a clock");
+        for number in [2usize, 5] {
+            let mut marks = Vec::new();
+            gpu.run(|list| {
+                let mut open = Open { list: list.cast().unwrap(), number, name: 0, marks: Vec::new(), crumbs: Vec::new() };
+                clock.mark(&mut open, 11, || "nothing much".into());
+                clock.close(&mut open);
+                marks = open.marks;
+                std::thread::sleep(std::time::Duration::from_millis(40));
+                clock.handed(number);
+            });
+            clock.landed(0, number, &marks);
+        }
+        clock.frame();
+        {
+            let s = lock(&clock.sums);
+            let (empty, held) = (s.pauses.empty as f64 / clock.rate, s.pauses.held as f64 / clock.rate);
+            assert_eq!(s.pauses.count, 1);
+            assert!(empty > 30.0 && held < empty / 2.0, "{empty} ms with nothing to do, {held} ms held");
+        }
+        let [_, pauses] = clock.line();
+        assert!(pauses.contains("in 1.0 pauses") && pauses.contains("ms nothing much"), "{pauses}");
+    }
+
     /// Lists with work of two kinds: each has its time, the queue's is no more than from the first list's beginning to the last one's end, and a report
     /// begins anew.
     #[test]
@@ -254,9 +392,9 @@ mod tests {
             assert!(large.0 > small.0, "{large:?} {small:?}");
             assert!(q.busy >= large.0 && q.busy <= q.last - q.first, "{} of {}", q.busy, q.last - q.first);
         }
-        let line = clock.line();
+        let [line, _] = clock.line();
         assert!(line.contains("over 2 frames") && line.contains("a large copy") && line.contains("a small one"), "{line}");
-        assert!(clock.line().contains("over 0 frames") && lock(&clock.sums).kinds.is_empty());
+        assert!(clock.line()[0].contains("over 0 frames") && lock(&clock.sums).kinds.is_empty());
         let said = gpu.complaints();
         assert!(said.is_empty(), "{}", said.join(" | "));
     }

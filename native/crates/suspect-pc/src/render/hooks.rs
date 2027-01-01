@@ -1077,7 +1077,9 @@ impl State {
             tracing::info!("{line}");
         }
         if let Some(clock) = clock::running() {
-            tracing::info!("PC renderer: {}", clock.line());
+            for line in clock.line() {
+                tracing::info!("PC renderer: {line}");
+            }
         }
         if let Some(c) = self.r.space.cached().filter(|c| c.watched()) {
             let last = std::mem::take(&mut *self.unsaid.lock().unwrap_or_else(|e| e.into_inner()));

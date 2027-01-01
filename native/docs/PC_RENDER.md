@@ -838,6 +838,10 @@ at work (`tick.rs`), and (`meanwhile.rs`) how many processors this program and a
 pages at once mean memory that was taken away or is new; a tick mostly not at work waited for somebody. `compiling programs`: a pipeline that was not on disk; `programs from disk that stood still`: Windows'
 lock; `lines for the log`: the many lines every 300 frames.
 
+Where the picture stands still, for 150 ms and three usual frames at the least, the log also has where every thread was (`render/looks.rs`), up to five times
+in growing distances, for the first forty of a start: `looks: the picture stood still`. Nobody has to ask for it, and nothing is stopped or listed in any
+other frame; `SUSPECT_NATIVE_PC_RENDER_LOOKS=0` turns it off. `window: the player went to another program` tells those apart that come from leaving the game.
+
 If next to nothing is there, the engine itself was slow. `SUSPECT_NATIVE_PC_RENDER_LOOKS=1` shows with what (`render/looks.rs`): a thread waits for the next picture,
 and when that is late it looks at the stacks of all threads, every eight milliseconds until the picture is there. Each is stopped for some microseconds
 then; in usual frames nobody is, but for one look every three seconds to compare with. The log has the stacks by numbers.
@@ -935,7 +939,7 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `SUSPECT_NATIVE_PC_RENDER_EVERY=<frames>` | how often the counts are logged |
 | `SUSPECT_NATIVE_PC_RENDER_LATE_FILES=<ms>` | every texture of the files comes so much later (to find work that does not wait for one) |
 | `SUSPECT_NATIVE_PC_RENDER_LATE_FRAMES=<ms>` | the data of every frame is copied so much later (to find work that does not wait for it) |
-| `SUSPECT_NATIVE_PC_RENDER_LOOKS=1` | while a long frame goes on, the log gets the stacks of all threads ("Long frames") |
+| `SUSPECT_NATIVE_PC_RENDER_LOOKS=1` | while a long frame goes on, the log gets the stacks of all threads ("Long frames"); not set: only while the picture stands still; `0`: never |
 | `SUSPECT_NATIVE_PC_RENDER_WATCH=<width>x<height>x<format>` | logs every call, in every frame, that writes a texture of this size and format of the card's |
 
 ## Its neighbours

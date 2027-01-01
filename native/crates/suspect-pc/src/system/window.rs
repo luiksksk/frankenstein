@@ -422,6 +422,11 @@ fn wish(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Wish> {
     }
 }
 
+/// Who has the player's hands from here on, for the log: a picture that stands still just then does so for another reason than one in play.
+fn in_front(message: u32, wparam: WPARAM) -> Option<&'static str> {
+    (message == WM_ACTIVATEAPP).then_some(if wparam == 0 { "the player went to another program" } else { "the player is back in the game" })
+}
+
 fn looked_at(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     match wish(message, wparam, lparam) {
         Some(Wish::End) => {
@@ -452,6 +457,9 @@ fn looked_at(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Opti
         && let Some(text) = finished(window)
     {
         crate::panels::typed(text);
+    }
+    if let Some(who) = in_front(message, wparam) {
+        tracing::info!("window: {who}");
     }
     crate::panels::pointer(window, message, wparam, lparam);
     if crate::panels::message(message, wparam, lparam) {
@@ -547,6 +555,13 @@ pub(crate) fn larger_than_screen([width, height]: [u32; 2]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_hears_who_is_in_front() {
+        assert_eq!(in_front(WM_ACTIVATEAPP, 0), Some("the player went to another program"));
+        assert_eq!(in_front(WM_ACTIVATEAPP, 1), Some("the player is back in the game"));
+        assert_eq!(in_front(WM_KEYDOWN, 0), None);
+    }
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }

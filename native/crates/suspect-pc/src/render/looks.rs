@@ -1,4 +1,5 @@
-//! What every thread did while a long frame went on (`docs/PC_RENDER.md`, "Long frames"): only with `SUSPECT_NATIVE_PC_RENDER_LOOKS=1`.
+//! What every thread did while a long frame went on (`docs/PC_RENDER.md`, "Long frames"). Nothing said: only when the picture stands still, which is
+//! [`STILL`] and more; `SUSPECT_NATIVE_PC_RENDER_LOOKS=1`: every long frame, and some usual ones; `0`: never.
 //!
 //! What the engine itself is slow with no sum of ours shows. So a thread waits for the next picture. If that is late, it looks at each of the process's
 //! threads, and again every few milliseconds until the picture is there: where it is, and who called. For that a thread is stopped for some microseconds;
@@ -22,18 +23,50 @@ const COMPARED: Duration = Duration::from_secs(3);
 /// The list of the threads is made anew after so long, and long frames are looked at no more often than [`FRAMES`] in that time.
 const LISTED: Duration = Duration::from_secs(5);
 const FRAMES: u32 = 6;
+/// A picture that is late by so much stands still: those who play have no switches set, and these are the frames they write about.
+const STILL: Duration = Duration::from_millis(150);
+/// Looks at one of those: the first says who waits, the later ones whether it is still the same. Each is twice as long after the one before.
+const STILL_LOOKS: usize = 5;
+const STILL_EVERY: Duration = Duration::from_millis(50);
+/// So many of them are looked at after one start, so that the log stays small.
+const STILLS: u32 = 40;
 /// Stacks that get a number; what comes after that has 0.
 const STACKS: usize = 40_000;
 
+/// Which frames are looked at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum At {
+    None,
+    Stills,
+    All,
+}
+
+fn asked(value: Option<&str>) -> At {
+    match value.map(str::trim) {
+        Some("1") => At::All,
+        Some("0") => At::None,
+        _ => At::Stills,
+    }
+}
+
+/// How long the next picture may take until it stands still, when one usually takes `usual`.
+fn still(usual: Duration) -> Duration {
+    STILL.max(3 * usual)
+}
+
 /// Starts it, if it is asked for.
 pub(super) fn start() -> std::io::Result<()> {
-    if !std::env::var("SUSPECT_NATIVE_PC_RENDER_LOOKS").is_ok_and(|v| v.trim() == "1") {
+    let at = asked(std::env::var("SUSPECT_NATIVE_PC_RENDER_LOOKS").ok().as_deref());
+    if at == At::None {
         return Ok(());
     }
-    let work = || {
+    let work = move || {
         // (It has to run just when nobody gets to run.)
         // SAFETY: this thread.
         let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
+        if at == At::Stills {
+            return Looks::default().stills();
+        }
         tracing::info!("long frames: every thread is looked at while one goes on");
         slow::time_calls();
         Looks::default().work()
@@ -55,6 +88,35 @@ struct Looks {
 type Look = Vec<(u32, usize)>;
 
 impl Looks {
+    /// Only where the picture stands still. Until then nobody is stopped or listed: this thread sleeps from one picture to the next.
+    fn stills(mut self) {
+        let mut left = STILLS;
+        while left > 0 {
+            let usual = frames::usual();
+            if !frames::world_drawn() || usual.is_zero() {
+                std::thread::sleep(Duration::from_millis(300));
+                continue;
+            }
+            let Some(shown) = frames::next(frames::so_far(), Duration::from_secs(1)) else { continue };
+            let began = Instant::now();
+            if frames::next(shown, still(usual)).is_some() {
+                continue;
+            }
+            left -= 1;
+            self.list();
+            let (mut looks, mut wait) = (Vec::with_capacity(STILL_LOOKS), STILL_EVERY);
+            while looks.len() < STILL_LOOKS {
+                looks.push((began.elapsed(), self.look()));
+                if frames::next(shown, wait).is_some() {
+                    break;
+                }
+                wait *= 2;
+            }
+            self.told(&format!("the picture stood still, {},", shown + 1), &looks);
+        }
+        tracing::info!("looks: the picture stood still {STILLS} times; no more of them are looked at");
+    }
+
     fn work(mut self) {
         let (mut listed, mut compared, mut left) = (None::<Instant>, Instant::now(), 0);
         loop {
@@ -143,6 +205,15 @@ fn line(what: &str, at: Duration, look: &Look) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_a_word_only_a_picture_that_stands_still_is_looked_at() {
+        assert_eq!([None, Some(""), Some("1"), Some(" 0 ")].map(asked), [At::Stills, At::Stills, At::All, At::None]);
+        let ms = Duration::from_millis;
+        // At 30 and 60 frames a second a picture is late long before it stands still; where one always takes long, that is not it.
+        assert_eq!([ms(16), ms(33), ms(100)].map(still), [ms(150), ms(150), ms(300)]);
+        assert!([ms(16), ms(33), ms(54), ms(100)].iter().all(|&usual| still(usual) > slow::late(usual)));
+    }
 
     #[test]
     fn a_thread_that_stands_still_keeps_its_number() {

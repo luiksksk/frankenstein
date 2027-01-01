@@ -23,12 +23,14 @@ fn read_only(base: usize) -> Vec<(usize, usize)> {
     all
 }
 
-/// Holds them there. How many bytes are held.
-fn hold(images: &[usize]) -> windows::core::Result<usize> {
+/// Holds them there. How many bytes are held, and of how many.
+fn hold(images: &[usize]) -> windows::core::Result<(usize, usize)> {
     let all: Vec<_> = images.iter().flat_map(|&base| read_only(base)).collect();
-    suspect_sound::room(all.iter().map(|(_, bytes)| bytes).sum())?;
+    let whole = all.iter().map(|(_, bytes)| bytes).sum();
+    suspect_sound::room(whole)?;
     // SAFETY: pages of images that stay mapped as long as the process; what is in them stays as it is.
-    Ok(all.into_iter().filter(|&(at, bytes)| unsafe { VirtualLock(at as *const _, bytes) } != 0).map(|(_, bytes)| bytes).sum())
+    let held = all.into_iter().filter(|&(at, bytes)| unsafe { VirtualLock(at as *const _, bytes) } != 0).map(|(_, bytes)| bytes).sum();
+    Ok((held, whole))
 }
 
 unsafe extern "C" {
@@ -45,7 +47,8 @@ pub(crate) fn stays(game: usize) {
     let held = move || {
         let began = std::time::Instant::now();
         match hold(&[game, &raw const __ImageBase as usize]) {
-            Ok(bytes) => tracing::info!("system: {} MiB of code stay in memory, after {} ms", bytes >> 20, began.elapsed().as_millis()),
+            Ok((held, whole)) if held < whole => tracing::warn!("system: only {} of {} MiB of code stay in memory", held >> 20, whole >> 20),
+            Ok((held, _)) => tracing::info!("system: {} MiB of code stay in memory, after {} ms", held >> 20, began.elapsed().as_millis()),
             Err(e) => tracing::warn!("system: the code is not held in memory: {e}"),
         }
     };
@@ -80,7 +83,7 @@ mod tests {
         assert!(empty());
         let (before, pages) = there(&all);
         assert!(before < pages / 2, "{before} of {pages} were not taken");
-        assert_eq!(hold(&[base]).unwrap(), pages * 4096);
+        assert_eq!(hold(&[base]).unwrap(), (pages * 4096, pages * 4096));
         assert!(empty());
         assert_eq!(there(&all), (pages, pages));
     }

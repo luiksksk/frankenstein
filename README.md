@@ -4,7 +4,7 @@
 
 Programa para rodar no Windows a **sua própria cópia** do jogo. É uma versão modificada do Suspect Native 3.0.1, que vem do Darner. Não tem relação com a Rockstar Games nem com a Take-Two, e não é oficial do Suspect nem do Darner.
 
-> **Qual versão baixar?** A versão normal é a [0.2.2](https://github.com/luiksksk/frankenstein/releases/tag/v0.2.2). **Se você usa uma placa AMD (Radeon), baixe a [0.2.8, de teste](https://github.com/luiksksk/frankenstein/releases/tag/v0.2.8)**: ela tem correções que a 0.2.2 não tem, e abre o jogo em RX 400, RX 500 e Vega, que a 0.2.2 recusa. **Numa RX 7600 ainda havia superfícies pretas na 0.2.5** (tijolo, madeira e azulejo). As versões a partir da 0.2.6 têm um conserto novo para elas, que ainda falta confirmar nessa placa. A 0.2.8 também leva a todos o conserto do **cabelo que some de perto na RX 5700 XT**, ainda por confirmar. O código desta página é o da 0.2.8.
+> **Qual versão baixar?** A versão normal é a [0.2.2](https://github.com/luiksksk/frankenstein/releases/tag/v0.2.2). **Se você usa uma placa AMD (Radeon), baixe a [0.2.9, de teste](https://github.com/luiksksk/frankenstein/releases/tag/v0.2.9)**: ela tem correções que a 0.2.2 não tem, e abre o jogo em RX 400, RX 500 e Vega, que a 0.2.2 recusa. **Numa RX 7600 ainda havia superfícies pretas na 0.2.5** (tijolo, madeira e azulejo). As versões a partir da 0.2.6 têm um conserto novo para elas, que ainda falta confirmar nessa placa. Desde a 0.2.8, todos recebem também o conserto do **cabelo que some de perto na RX 5700 XT**, ainda por confirmar. A 0.2.9 conserta a **noite escura demais no FSR Equilibrado** (visto e conferido em uma RX 6600M). O código desta página é o da 0.2.9.
 
 **O jogo não vem junto: você precisa ter a sua cópia.** Quase todos os shaders são gerados no seu PC, a partir dela. Uma parte menor já vem no programa: são versões corrigidas herdadas do Suspect Native e do Darner, escritas a partir dos shaders do jogo.
 
@@ -59,7 +59,7 @@ RTX 3060 12 GB com o jogo limitado a 7 GB de memória de vídeo, que é mais ou 
 - Windows 10 ou 11 de 64 bits, com o driver de vídeo atualizado.
 - A versão **1.0.2.1** do jogo. Outras versões são recusadas.
 - [Visual C++ 2015-2022 x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- Placa com Direct3D 12 e Shader Model 6.6. A 0.2.2 também exige *enhanced barriers*, que RX 400, RX 500 e Vega não têm; a 0.2.8 de teste não exige. Se faltar algo, o programa diz o que é.
+- Placa com Direct3D 12 e Shader Model 6.6. A 0.2.2 também exige *enhanced barriers*, que RX 400, RX 500 e Vega não têm; a 0.2.9 de teste não exige. Se faltar algo, o programa diz o que é.
 - Espaço livre: uns 5 GB para começar e até 8 GB quando todos os shaders estiverem prontos. Em placas NVIDIA, até 3 GB disso ficam no `C:`, no cache do driver.
 - Resizable BAR ligado na BIOS ajuda bastante.
 
@@ -96,7 +96,7 @@ Get-FileHash .\frankenstein.exe -Algorithm SHA256
 
 Código da versão 0.2.2: `b4efacb5164fbed62903daaabd026f14cb56bb38f3745a5eefe99e04211a7710`
 
-Código da versão 0.2.8 (teste): `ee98048822b507ff8bf09a039bbdb044f70d410fdb91f9653d55a08a7c5d7dbb`
+Código da versão 0.2.9 (teste): `d3c6f271a56ccbba731911d296f92e85c0d1c4fb20ac961028014e5154ed8c44`
 
 - **Segunda opinião:** você pode enviar o arquivo ao [VirusTotal](https://www.virustotal.com/). Um ou outro antivírus pode dar alarme falso, porque o programa não tem assinatura digital e troca o próprio arquivo ao atualizar.
 
@@ -110,8 +110,9 @@ O programa não tem telemetria e não envia dados seus. Ele acessa a internet pa
 
 | Placa | Situação |
 |---|---|
-| RTX 3060 12 GB | Testada |
-| Outras RTX, RX 6000 ou mais nova, Intel Arc | **Não testadas nesta versão** |
+| RTX 3060 12 GB | Testada em versões anteriores. A 0.2.9 ainda não |
+| RX 6600M 8 GB | Testada na 0.2.9 (Windows 10) |
+| Outras RTX, outras RX 6000 ou mais novas, Intel Arc | **Não testadas nesta versão** |
 | GTX 10, GTX 16, outras RX 5000 | **Não testadas.** Podem não abrir, travar ou ter falhas de imagem |
 | RX 7600 8 GB | Um testador joga nela. Na 0.2.5 apareciam superfícies pretas em alguns lugares; o conserto da 0.2.6 ainda não foi confirmado |
 | RX 5700 XT 8 GB | Um testador joga nela, a uns 23 a 27 FPS sem gerar quadros. O cabelo sumia de perto; o conserto só chega a todos na 0.2.8 e ainda não foi confirmado |
@@ -170,7 +171,7 @@ Frankenstein is a beta fan project that runs **your own copy** of the game (vers
 - Put `frankenstein.exe` next to `game_scarlett_master.exe` and double-click it. The first start compiles shaders and takes a while.
 - Only tested on an RTX 3060 12 GB. Support for cards without mesh shaders is experimental and has never run on a real one. **We are looking for testers.**
 - Stutters can still happen, mostly in the first sessions. Places you have not visited yet can pause for a few seconds until background preparation is done; set `SUSPECT_NATIVE_FULL_PREPARE=1` to prepare everything before playing (about 21 minutes here).
-- **0.2.8 is a test version, and the one to use on AMD cards.** It has fixes 0.2.2 lacks, and it opens the game on RX 400, RX 500 and Vega cards, which 0.2.2 refuses. On a real RX 7600 brick, wood and tiles were still black with 0.2.5; 0.2.6 and later have a new fix for them that nobody has confirmed on that card yet. 0.2.8 brings everyone the fix for hair that is missing up close on an RX 5700 XT, not confirmed yet either. **F11** saves a picture with every step it was made of, which helps us find it. On a real RX 570 (8 GB) the game ran at about 13 fps at 960x540. The source on this page is that of 0.2.8.
+- **0.2.9 is a test version, and the one to use on AMD cards.** It fixes nights that were far too dark with FSR Balanced (seen and checked on an RX 6600M). It has fixes 0.2.2 lacks, and it opens the game on RX 400, RX 500 and Vega cards, which 0.2.2 refuses. On a real RX 7600 brick, wood and tiles were still black with 0.2.5; 0.2.6 and later have a new fix for them that nobody has confirmed on that card yet. Since 0.2.8 everyone gets the fix for hair that is missing up close on an RX 5700 XT, not confirmed yet either. **F11** saves a picture with every step it was made of, and **Shift+F11** shows a cross hair to put over the fault: press it again and a text file names the shaders and textures of that pixel. Both help us find it. On a real RX 570 (8 GB) the game ran at about 13 fps at 960x540. The source on this page is that of 0.2.9.
 - **New in 0.2.2:** on AMD cards, the source of the black walls and floors in the shade is found: the game divides whole numbers by an approximation made for the console, which comes out wrong on a PC in one of the programs for the light around. The card now divides itself, as it already did on NVIDIA cards. We saw the same black surfaces on an RTX 3060 with the shaders for AMD cards, and they are gone there with the fix; on a real RX 7600 that was not enough, so there is another cause. The shaders are made once more on AMD and Intel cards; a new preset, *Medium-high* (*High*, the Xbox Series X settings, at 1920x1080; it looks almost the same as *Medium*, which is faster and the one to use on 8 GB cards); less video memory used; more shaders made before play, so fewer first-time stutters with the higher presets; less processor work with ray tracing off; two precautions for RX 7000 cards by way of the Mandy project, not tested here because we have no AMD card. Measured on an RTX 3060 limited to 7 GB, DLSS quality, ray tracing off, one session each: Medium 37.9 fps, Medium-high 34.3, High 29.9.
 - **In 0.2.1:** the DLSS (RTX cards only), FSR and XeSS files are downloaded without asking, from NVIDIA's, AMD's and Intel's own GitHub (`SUSPECT_NATIVE_NO_FETCH=1` brings the question back); picking XeSS in the F1 menu works at once, without a restart; XeSS frame generation still needs one. Fixes for black textures and for the lighting on AMD cards: they pass our tests, but we have no AMD card to confirm them in the game. Frame generation tries again after running out of memory instead of staying off. XeSS upscaling, frame generation (2x) and the download ran in the game here, in short sessions on an RTX 3060. The first start takes longer than usual.
 - Back up your save first. Report problems in Issues with your GPU, RAM and driver version.

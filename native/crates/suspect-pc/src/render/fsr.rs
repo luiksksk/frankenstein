@@ -481,7 +481,9 @@ impl Context {
         if SAID.fetch_add(1, Relaxed) == 0 {
             let has = |n: usize| if textures[n].is_some() { "given" } else { "none" };
             tracing::info!("FSR: of the engine's: exposure {}, reactive mask {}, transparency mask {}", has(3), has(4), has(5));
+            tracing::info!("FSR: of the engine's: movement times {:?}, exposed by {} before", picture.vectors, picture.pre_exposure);
         }
+        (picture.vectors, picture.pre_exposure) = usable(picture.vectors, picture.pre_exposure);
         (picture.sharpen, picture.sharpness) = (u8::from(sharpness > 0.0), sharpness);
         // SAFETY: by contract.
         match unsafe { (self.library.dispatch)(&mut self.made, &picture.header) } {
@@ -489,6 +491,12 @@ impl Context {
             said => Err(format!("the library refuses a picture ({said})")),
         }
     }
+}
+
+/// What the movement is taken times and how the picture was exposed, as DLSS and XeSS get them here: 1 where the engine says nothing of use. (Movement
+/// times 0 would leave the last picture where it was under everything that moves.)
+fn usable(vectors: [f32; 2], exposure: f32) -> ([f32; 2], f32) {
+    (vectors.map(|v| if v.is_finite() && v != 0.0 { v } else { 1.0 }), if exposure.is_finite() && exposure > 0.0 { exposure } else { 1.0 })
 }
 
 /// The library's number for a format (0: it has none).

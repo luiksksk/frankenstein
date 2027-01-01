@@ -226,3 +226,10 @@ pub(in super::super) fn a_square_is_made_larger(gpu: &Gpu, record: &mut dyn FnMu
     let complaints = gpu.complaints();
     assert!(complaints.is_empty(), "{}", complaints.join(" | "));
 }
+
+#[test]
+fn numbers_of_no_use_are_one() {
+    assert_eq!(super::usable([0.0, f32::NAN], 0.0), ([1.0, 1.0], 1.0));
+    assert_eq!(super::usable([-1280.0, 720.0], -2.0), ([-1280.0, 720.0], 1.0));
+    assert_eq!(super::usable([1.0, 1.0], 0.25), ([1.0, 1.0], 0.25));
+}

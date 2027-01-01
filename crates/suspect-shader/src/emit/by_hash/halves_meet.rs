@@ -1,6 +1,6 @@
 // The entries of by_hash::HALVES_MEET. Only matching program keys include this data.
 //
-// The title's culling of the scenery very far away (`InstanceCulling:CS_Slod_Batch*`), in groups of
+// The title's culling of the scenery very far away, in groups of
 // 64, one console wave. The last group of a batch ends its four lists of objects, one a level of
 // detail: lanes 0 to 15 read how many objects the first list holds and put a mark behind each of
 // the places left up to the next sixteen, lanes 16 to 31 the second's, and so on; then lanes 0 to 3

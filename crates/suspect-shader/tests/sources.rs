@@ -60,6 +60,7 @@ const SCOPED: &[&str] = &[
 ];
 const AUX: &[&str] = &[
     "emit/bitcode/opt/guards/tests.rs",
+    "emit/bitcode/opt/halves_tests.rs",
     "emit/bitcode/opt/lean/tests.rs",
     "emit/bitcode/opt/more/tests.rs",
     "emit/bitcode/weave/tests.rs",
@@ -281,7 +282,7 @@ fn core_reaches_scoped_only_at_known_sites() {
     );
     assert_eq!(
         extract_exports("emit/bitcode/pairs.rs"),
-        vec!["fn dx_code", "fn pair_lanes"]
+        vec!["fn pair_lanes"]
     );
     assert_eq!(
         extract_exports("emit/intersect.rs"),

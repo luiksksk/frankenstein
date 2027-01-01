@@ -251,7 +251,7 @@ impl Mapper {
     /// Tells the queue of what it does not know yet.
     pub(super) fn tell(&self) -> Result<(), String> {
         if let Some(each) = &self.each {
-            return self.tell_one(each, &self.queue);
+            return self.tell_one(each, &self.queue).map(drop);
         }
         let _one = self.telling.lock().unwrap_or_else(|e| e.into_inner());
         let (asked, value) = {
@@ -274,8 +274,8 @@ impl Mapper {
         done
     }
 
-    /// Tells `queue` of all it has not heard of yet, in its own order with its lists.
-    fn tell_one(&self, each: &Mutex<Each>, queue: &ID3D12CommandQueue) -> Result<(), String> {
+    /// Tells `queue` of all it has not heard of yet, in its own order with its lists. `Ok(false)`: there was nothing.
+    fn tell_one(&self, each: &Mutex<Each>, queue: &ID3D12CommandQueue) -> Result<bool, String> {
         let mut e = each.lock().unwrap_or_else(|e| e.into_inner());
         {
             let mut p = self.pending();
@@ -291,7 +291,7 @@ impl Mapper {
         let i = e.of(queue)?;
         let (from, last) = (e.queues[i].knows + 1, e.last);
         if from > last {
-            return Ok(());
+            return Ok(false);
         }
         e.done();
         let news = e.log.iter().skip_while(|(batch, _)| *batch < from).map(|(_, a)| a).collect::<Vec<_>>();
@@ -326,7 +326,7 @@ impl Mapper {
         while e.log.front().is_some_and(|(batch, _)| *batch <= known) {
             e.log.pop_front();
         }
-        Ok(())
+        Ok(true)
     }
 
     fn call(&self, queue: &ID3D12CommandQueue, buffer: &ID3D12Resource, heap: Option<&ID3D12Heap>, rows: &[Row]) {
@@ -435,12 +435,14 @@ impl Mapper {
         Ok(n)
     }
 
-    /// Lists sent to `queue` from now on find all memory that was asked for before, and in it what the processor wrote.
-    pub(crate) fn before(&self, queue: &ID3D12CommandQueue) -> Result<(), String> {
-        if let Some(c) = &self.carrier {
-            c.before(queue, |own| self.mapped(own))?;
-        }
-        self.mapped(queue)
+    /// Lists sent to `queue` from now on find all memory that was asked for before, and in it what the processor wrote. The answer: what the queue has
+    /// to wait for ([`super::work::MEMORY`], [`super::work::COPIES`]).
+    pub(crate) fn before(&self, queue: &ID3D12CommandQueue) -> Result<u8, String> {
+        let copies = match &self.carrier {
+            Some(c) => c.before(queue, |own| self.mapped(own).map(drop))?,
+            None => false,
+        };
+        Ok(u8::from(self.mapped(queue)?) * super::work::MEMORY | u8::from(copies) * super::work::COPIES)
     }
 
     /// The bytes at `from` are copied to byte `at` of `to`, which is title address `address`: lists that are submitted from now on find them there.
@@ -451,7 +453,7 @@ impl Mapper {
         let c = self.carrier.as_ref().ok_or("nobody copies what the processor writes")?;
         // SAFETY: the caller's.
         if unsafe { c.put(to, at, address, from, len) }? {
-            c.send(|own| self.mapped(own))?;
+            c.send(|own| self.mapped(own).map(drop))?;
         }
         Ok(())
     }
@@ -459,29 +461,30 @@ impl Mapper {
     /// The engine's processor says a word: `true` if it gets its value from the card, behind what is on its way there.
     pub(super) fn says(&self, word: &ID3D12Fence, value: u64) -> bool {
         // (If that fails the device is gone, and the next call says it.)
-        self.carrier.as_ref().is_some_and(|c| c.say(word, value, |own| self.mapped(own)).unwrap_or(false))
+        self.carrier.as_ref().is_some_and(|c| c.say(word, value, |own| self.mapped(own).map(drop)).unwrap_or(false))
     }
 
     /// Sends such copies a moment after they were asked for, until the process ends. (At once back where there are none.)
     pub(crate) fn work_copies(&self) {
         if let Some(c) = &self.carrier {
-            c.work(|own| self.mapped(own));
+            c.work(|own| self.mapped(own).map(drop));
         }
     }
 
-    /// Lets `queue` wait for the memory alone.
-    fn mapped(&self, queue: &ID3D12CommandQueue) -> Result<(), String> {
+    /// Lets `queue` wait for the memory alone. `Ok(true)`: it has to (or maps it itself, and stands for that).
+    fn mapped(&self, queue: &ID3D12CommandQueue) -> Result<bool, String> {
         if let Some(each) = &self.each {
             return self.tell_one(each, queue);
         }
         let n = self.hurried()?;
         if self.done() >= n {
-            return Ok(());
+            return Ok(false);
         }
         self.waits.fetch_add(1, Relaxed);
         // SAFETY: a queue of the same device; the signal for the value is on ours already, or the thread that puts it there is on its way. (A device that
         // is gone lets nobody wait.)
-        unsafe { queue.Wait(&self.fence, n) }.map_err(err("a wait for mappings"))
+        unsafe { queue.Wait(&self.fence, n) }.map_err(err("a wait for mappings"))?;
+        Ok(true)
     }
 
     pub(crate) fn line(&self) -> String {

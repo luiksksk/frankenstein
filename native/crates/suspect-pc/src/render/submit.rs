@@ -164,6 +164,8 @@ struct Going {
     ran: Vec<(usize, Vec<u64>)>,
     notes: Vec<(u64, u32)>,
     signalled: u64,
+    /// What the queue has to wait for before the next call's lists ([`super::work`]).
+    behind: u8,
 }
 
 /// What happens when a queue has come to signal `n`.
@@ -290,7 +292,9 @@ impl Submission {
                 Order::Wait { address, value } => {
                     self.flush(which, &mut g);
                     labels::went("waits", which, address, value);
-                    self.signals.wait(&card.queue, address, value);
+                    if self.signals.wait(&card.queue, address, value) {
+                        g.behind |= super::work::WORD;
+                    }
                 }
                 Order::Write { address, value } => {
                     self.flush(which, &mut g);
@@ -314,9 +318,10 @@ impl Submission {
         let queue = &self.cards[which].queue;
         let began = Instant::now();
         // (If that fails the device is gone, and the next call says it.)
-        let _ = self.mapper.before(queue);
+        let behind = std::mem::take(&mut g.behind) | self.mapper.before(queue).unwrap_or(0);
         if which == 0 {
             super::lead::sent(g.signalled + 1);
+            super::work::given(g.ran[g.ran.len() - g.group.len()..].iter().map(|&(number, _)| number), behind);
             if let Some(clock) = clock::running() {
                 let first = g.ran.len() - g.group.len();
                 g.ran[first..].iter().for_each(|&(number, _)| clock.handed(number));
@@ -761,9 +766,10 @@ impl Signals {
         self.is_late(Late { address, value, fence, by_card: true });
     }
 
-    fn wait(&self, queue: &ID3D12CommandQueue, address: u64, value: u64) {
+    /// `true`: the word is not there yet.
+    fn wait(&self, queue: &ID3D12CommandQueue, address: u64, value: u64) -> bool {
         self.waits.fetch_add(1, Relaxed);
-        let Some((fence, followed)) = self.fence(address, None) else { return };
+        let Some((fence, followed)) = self.fence(address, None) else { return false };
         // SAFETY: as above, and a plain query.
         let there = unsafe {
             let _ = queue.Wait(&fence, value);
@@ -774,6 +780,7 @@ impl Signals {
             self.strange.fetch_add(1, Relaxed);
             self.is_late(Late { address, value, fence, by_card: false });
         }
+        !there
     }
 
     /// (What the processor wrote before it says the word may still be on its way to the card: `mapper` has the word follow it.)

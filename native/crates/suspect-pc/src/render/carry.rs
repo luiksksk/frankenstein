@@ -311,15 +311,16 @@ impl Carrier {
     }
 
     /// Lists sent to `queue` from now on find all that was written before.
-    pub(super) fn before(&self, queue: &ID3D12CommandQueue, mapped: impl FnOnce(&ID3D12CommandQueue) -> Result<(), String>) -> Result<(), String> {
+    pub(super) fn before(&self, queue: &ID3D12CommandQueue, mapped: impl FnOnce(&ID3D12CommandQueue) -> Result<(), String>) -> Result<bool, String> {
         self.send(mapped)?;
         let n = self.told.load(Acquire);
         if self.done() >= n {
-            return Ok(());
+            return Ok(false);
         }
         self.waits.fetch_add(1, Relaxed);
         // SAFETY: a queue of the same device; the signal for the value is on ours already.
-        unsafe { queue.Wait(&self.fence, n) }.map_err(err("a wait for copies"))
+        unsafe { queue.Wait(&self.fence, n) }.map_err(err("a wait for copies"))?;
+        Ok(true)
     }
 
     /// The engine's processor says a word that a queue may wait for: `word` gets `value` when all that was written before is there. `Ok(false)`: it is

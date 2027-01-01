@@ -705,7 +705,7 @@ pub fn first_start_auto_detect(settings: &Path) {
     }
 }
 
-/// The first start with an old Radeon ([`rig::Gpu::old_radeon`]): what [`rig::recommend`] picks for it is written without a question, where the player
+/// The first start with an old Radeon ([`rig::Gpu::old_radeon`]) or a card somebody measured ([`rig::Card`]): what [`rig::recommend`] picks for it is written without a question, where the player
 /// has set nothing. (What a start has by itself is made for cards several times as fast.) Once, before the settings are read.
 pub fn first_start_old_radeon(settings: &Path) {
     if offer_due(&super::menu_values(settings)) {
@@ -713,10 +713,15 @@ pub fn first_start_old_radeon(settings: &Path) {
     }
 }
 
+/// Whether a first start takes the picks without a question. (What is only reckoned for a card waits until the player asks for it.)
+fn unasked(gpu: &rig::Gpu, card: Option<&rig::Card>) -> bool {
+    gpu.old_radeon().is_some() || card.is_some_and(|card| card.measured)
+}
+
 fn first_start_of(settings: &Path, hw: &rig::Hardware) {
-    let Some(card) = hw.gpu.as_ref().filter(|gpu| gpu.old_radeon().is_some()) else { return };
-    let mut values = super::menu_values(settings);
     let rec = rig::recommend(hw);
+    let Some(card) = hw.gpu.as_ref().filter(|gpu| unasked(gpu, rec.card)) else { return };
+    let mut values = super::menu_values(settings);
     match write_first_start(settings, &rec, &mut values) {
         Ok(written) => {
             let written: Vec<_> = written.iter().map(|(key, value)| format!("{key} {value}")).collect();
@@ -732,6 +737,14 @@ fn first_start_of(settings: &Path, hw: &rig::Hardware) {
 
 #[cfg(test)]
 #[test]
+fn only_what_was_measured_is_set_without_a_question() {
+    let card = |measured| rig::Card { name: "", vram_gb: "", measured, note: "", settings: &[] };
+    let gpu = rig::Gpu::default();
+    assert!(unasked(&gpu, Some(&card(true))) && !unasked(&gpu, Some(&card(false))) && !unasked(&gpu, None));
+}
+
+#[cfg(test)]
+#[test]
 fn an_old_radeons_first_start_is_set_up_once_and_only_where_nothing_is_set() {
     let folder = std::env::temp_dir().join(format!("suspect-old-radeon-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
@@ -743,7 +756,7 @@ fn an_old_radeons_first_start_is_set_up_once_and_only_where_nothing_is_set() {
         super::file::File::parse(&text).entries().find(|e| e.key == key).map(|e| e.value.to_owned())
     };
     // Another card: nothing is written.
-    first_start_of(&file, &pc(rig::NVIDIA, "NVIDIA GeForce RTX 3060"));
+    first_start_of(&file, &pc(rig::NVIDIA, "NVIDIA GeForce RTX 3060 Ti"));
     assert!(!file.exists() && offer_due(&super::menu_values(&file)));
     first_start_of(&file, &pc(rig::AMD, "Radeon RX 570 Series"));
     assert_eq!((has("upscaler_mode").as_deref(), has("texture_detail").as_deref()), (Some("performance"), Some("2 levels down")));

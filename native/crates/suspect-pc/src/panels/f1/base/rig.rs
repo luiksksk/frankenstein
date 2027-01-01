@@ -392,6 +392,8 @@ impl Tier {
 /// The settings picked for a PC.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Recommendation {
+    /// What is known of this very card, which goes before what its tier gives ([`base_picks`]).
+    pub card: Option<&'static Card>,
     /// The tier the settings are for: [`Recommendation::budget_tier`] after the caps.
     pub tier: Tier,
     /// The tier the budget alone gives.
@@ -701,10 +703,15 @@ pub fn recommend(hw: &Hardware) -> Recommendation {
             base.to_uppercase()
         ));
     }
+    let card = hw.gpu.as_ref().and_then(|gpu| card_of(CARDS, gpu));
+    if let Some(card) = card {
+        reasons.push(format!("{}: {} ({})", card.name, card.note, if card.measured { "measured on this card" } else { "reckoned, not measured" }));
+    }
     let mut all = vec![(settings::PRESET, preset)];
     all.extend(rows);
     all.extend(extra);
     Recommendation {
+        card,
         tier,
         budget_tier,
         budget_mb,
@@ -795,8 +802,32 @@ pub const RESOLUTION_ROW: &str = "resolution";
 pub const MODE_ROW: &str = "upscaler_mode";
 pub const FRAMEGEN_ROW: &str = "frame_generation";
 pub const TEXTURE_ROW: &str = "texture_detail";
-/// Every row [`base_picks`] gives, in its order.
-pub const ROWS: [&str; 5] = [CONSOLE_ROW, RESOLUTION_ROW, MODE_ROW, FRAMEGEN_ROW, TEXTURE_ROW];
+/// Every row [`base_picks`] can give: a tier's, and those only a single card has a value for ([`Card`]).
+pub const ROWS: [&str; 8] = [CONSOLE_ROW, RESOLUTION_ROW, MODE_ROW, FRAMEGEN_ROW, TEXTURE_ROW, "draw_distance", "crowd_density", "traffic_density"];
+
+/// What is known of one card: an entry of `perfis/placas.json`, which the build reads.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Card {
+    /// As in the driver's name of it ("RTX 3060"), and its memory, where there are several ("12"; or nothing).
+    pub name: &'static str,
+    pub vram_gb: &'static str,
+    /// Measured on such a card, and not reckoned from others.
+    pub measured: bool,
+    pub note: &'static str,
+    pub settings: &'static [(&'static str, &'static str)],
+}
+
+const CARDS: &[Card] = include!(concat!(env!("OUT_DIR"), "/cards.rs"));
+
+/// The one of `cards` that `gpu` is. Its name has to end there: an "RTX 3060 Ti" and an "RTX 3060 Laptop GPU" are other cards than an "RTX 3060".
+fn card_of(cards: &'static [Card], gpu: &Gpu) -> Option<&'static Card> {
+    let name = letters_and_digits(&gpu.name);
+    let words: Vec<&str> = name.split_whitespace().filter(|w| !matches!(*w, "SERIES" | "GRAPHICS")).collect();
+    let gb = ((gpu.dedicated_mb + 512) / 1024).to_string();
+    let same = |card: &&Card| words.ends_with(&letters_and_digits(card.name).split_whitespace().collect::<Vec<_>>());
+    // (An entry for its memory goes before one for any.)
+    cards.iter().filter(same).filter(|card| card.vram_gb == gb || card.vram_gb.is_empty()).max_by_key(|card| card.vram_gb.len())
+}
 
 /// The picks of `rec` on this build's rows, `(row, value)`, in [`ROWS`]' order. Darner's rows
 /// without one here are left out: ray tracing (always off in the picks; this build has no ray
@@ -838,13 +869,18 @@ pub fn base_picks(rec: &Recommendation) -> Vec<(&'static str, &'static str)> {
         Some("half" | "medium" | "high") => "1 level down",
         _ => "full",
     };
-    vec![
+    let mut picks = vec![
         (CONSOLE_ROW, console),
         (RESOLUTION_ROW, resolution),
         (MODE_ROW, mode),
         (FRAMEGEN_ROW, framegen),
         (TEXTURE_ROW, texture),
-    ]
+    ];
+    let known = rec.card.map_or(&[][..], |card| card.settings);
+    picks.retain(|(key, _)| known.iter().all(|(k, _)| k != key));
+    picks.extend(known);
+    picks.sort_by_key(|(key, _)| ROWS.iter().position(|row| row == key));
+    picks
 }
 
 /// How [`to_write`] treats the player's saved rows.
@@ -1223,6 +1259,48 @@ mod tests {
     }
 
     #[test]
+    fn a_card_is_known_by_its_whole_name_and_its_memory() {
+        const fn card(name: &'static str, vram_gb: &'static str) -> Card {
+            Card { name, vram_gb, measured: true, note: "", settings: &[] }
+        }
+        static CARDS: [Card; 4] = [card("RTX 3060", "12"), card("RX 580", "8"), card("GTX 1060", "6"), card("GTX 1060", "")];
+        let of = |name, mb| card_of(&CARDS, &pc(0, name, mb).gpu.unwrap()).map(|card| (card.name, card.vram_gb));
+        assert_eq!(of("NVIDIA GeForce RTX 3060", 12_115), Some(("RTX 3060", "12")));
+        assert_eq!(of("Radeon RX 580 Series", 8192), Some(("RX 580", "8")));
+        assert_eq!(of("NVIDIA GeForce GTX 1060", 3072), Some(("GTX 1060", "")));
+        assert_eq!(of("NVIDIA GeForce GTX 1060", 6144), Some(("GTX 1060", "6")));
+        for (name, mb) in [("NVIDIA GeForce RTX 3060", 8192), ("NVIDIA GeForce RTX 3060 Ti", 12_288), ("NVIDIA GeForce RTX 3060 Laptop GPU", 12_288), ("", 12_288)] {
+            assert_eq!(of(name, mb), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn what_is_known_of_a_card_goes_before_its_tier() {
+        static KNOWN: Card = Card { name: "", vram_gb: "", measured: true, note: "", settings: &[("crowd_density", "40%"), ("upscaler_mode", "native")] };
+        let mut rec = recommend(&pc(AMD, "AMD Radeon RX 7600", 8192));
+        assert!(rec.card.is_none());
+        let before = base_picks(&rec);
+        rec.card = Some(&KNOWN);
+        let after = base_picks(&rec);
+        assert!(KNOWN.settings.iter().all(|pick| after.contains(pick)));
+        assert!(before.iter().filter(|(key, _)| *key != MODE_ROW).all(|pick| after.contains(pick)));
+        assert!(after.iter().map(|(key, _)| *key).eq([CONSOLE_ROW, RESOLUTION_ROW, MODE_ROW, FRAMEGEN_ROW, TEXTURE_ROW, "crowd_density"]), "in the order of the rows");
+    }
+
+    #[test]
+    fn every_value_of_a_known_card_is_one_of_the_menus() {
+        for card in CARDS {
+            for (key, value) in card.settings {
+                let there = match *key {
+                    CONSOLE_ROW => matches!(*value, "series-s" | "series-x"),
+                    _ => super::super::settings::SETTINGS.iter().any(|d| d.key == *key && d.choices.iter().any(|c| c.text == *value)),
+                };
+                assert!(there, "{}: {key} has no {value}", card.name);
+            }
+        }
+    }
+
+    #[test]
     fn an_rx_570_begins_small() {
         let picks = |vendor, name, mb| base_picks(&recommend(&pc(vendor, name, mb))).into_iter().map(|(_, value)| value).collect::<Vec<_>>();
         assert_eq!(picks(AMD, "Radeon RX 570 Series", 4096), ["series-s", "1920x1080", "performance", "off", "2 levels down"]);
@@ -1231,6 +1309,6 @@ mod tests {
         assert_eq!(picks(AMD, "Radeon RX 560 Series", 4096), ["series-s", "1920x1080", "ultra performance", "off", "2 levels down"]);
         // The others' stay as they were.
         assert_eq!(picks(AMD, "AMD Radeon RX 7600", 8192)[2], "quality");
-        assert_eq!(picks(NVIDIA, "NVIDIA GeForce RTX 3060", 12288)[2], "performance");
+        assert_eq!(picks(NVIDIA, "NVIDIA GeForce RTX 3060 Ti", 8192)[2], "performance");
     }
 }

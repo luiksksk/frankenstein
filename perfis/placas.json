@@ -1,0 +1,11 @@
+{
+  "cards": [
+    {
+      "name": "RTX 3060",
+      "vram_gb": "12",
+      "source": "estimated",
+      "note": "values are measured next",
+      "settings": { "console": "series-x", "resolution": "1920x1080", "upscaler_mode": "quality" }
+    }
+  ]
+}

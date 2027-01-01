@@ -363,6 +363,8 @@ Darner reads controllers one of two ways, and `play.log` says which (`host pads:
 | **F7** | First / third person (also Create + touchpad click). Game build 1.0.2.1 only. |
 | **F8** | With mouse and keyboard: vehicle camera auto-center on or off. |
 | **F9** | Cycles the performance panel: small, medium, off. In the Darner layout with mouse and keyboard on, F9 captures or releases the mouse instead. |
+| **F11** | Saves a picture with every step it was made of, for whoever looks into a fault of it. |
+| **Shift + F11** | Shows a cross hair. Put it over a fault of the picture and press it again: a text file says which shaders and textures made that pixel in 30 frames in a row. The game is slow for some seconds meanwhile. |
 
 Esc, F1, F3, F7, F10 and F11 are Darner's own: they cannot be given to a trainer option.
 

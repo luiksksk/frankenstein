@@ -31,8 +31,9 @@ use super::flat;
 use super::kept::Kept;
 use super::clock;
 use super::crash;
-use super::layouts::{Bound, Range, Tracker};
+use super::layouts::{Bound, Layout, Range, Tracker};
 use super::listing;
+use super::pixel;
 use super::pipelines::{Made, Rectangles};
 use super::plan::{Plan, Run, Source, StagePlan, WordsAt};
 use super::programs::{Program, Programs};
@@ -1297,6 +1298,7 @@ impl Recorder {
                 self.tracker.memory();
             }
             self.tracker.emit(&list);
+            let looked = if pixel::on() { self.look_before(&list, Pipe::Graphics, made) } else { None };
             let counted = if listing::on() { listing::count(&list) } else { None };
             let mut drawn = true;
             let began = slow::begins();
@@ -1313,6 +1315,9 @@ impl Recorder {
             }
             if !drawn {
                 return;
+            }
+            if let Some(before) = looked {
+                self.look_after(&list, Pipe::Graphics, made, &before, format!("{work:?}"));
             }
             if listing::on() {
                 let (what, from) = match work {
@@ -1463,6 +1468,7 @@ impl Recorder {
             if groups != asked {
                 r.why_of("the screen's particles asked for more groups than a card may be given", || format!("{asked:?}, run as {groups:?}"));
             }
+            let looked = if pixel::on() { self.look_before(&list, pipe, made) } else { None };
             let began = slow::begins();
             match indirect {
                 None => list.Dispatch(groups[0], groups[1], groups[2]),
@@ -1480,6 +1486,9 @@ impl Recorder {
                 }
             }
             slow::is_over(began, || format!("to dispatch {} ({pipe:?}, {indirect:x?})", made.past()));
+            if let Some(before) = looked {
+                self.look_after(&list, pipe, made, &before, indirect.map_or_else(|| format!("{groups:?}"), |a| format!("at {a:#x}")));
+            }
             if listing::on() {
                 let what = indirect.map_or_else(|| format!("dispatch {} {} {}", groups[0], groups[1], groups[2]), |a| format!("dispatch at {a:#x}"));
                 self.write_down(pipe, &what, indirect.map(|a| (2, a)), Some((made, 0)), None);
@@ -1748,21 +1757,108 @@ impl Recorder {
             all.extend(self.bound.iter().map(|b| (b.tex.id, "drawn into".to_owned())));
         }
         // SAFETY: the caller's.
+        all.extend(unsafe { self.writes(pipe, made) });
+        let names = || self.program.as_ref().map_or_else(|| "?".to_owned(), |(_, p)| p.names());
+        for (id, how) in all.iter().filter(|(id, _)| listing::watched(*id)) {
+            tracing::info!("PC renderer: watched: tex{id} {how} in frame {} by {} {call} (list {})", self.r.space.frames(), names(), self.number);
+        }
+    }
+
+    /// The textures the call's shaders may write, by number, and where the program has each.
+    ///
+    /// # Safety
+    /// As [`Self::draw`].
+    unsafe fn writes(&mut self, pipe: Pipe, made: &Made) -> Vec<(u32, String)> {
+        let mut all: Vec<(u32, String)> = Vec::new();
+        // SAFETY: the caller's.
         unsafe {
-            let Some(roots) = pipe.roots(self.ctx) else { return };
+            let Some(roots) = pipe.roots(self.ctx) else { return all };
             let n = usize::from(pipe != Pipe::Graphics);
             let plan = made.plan.clone();
             let views = plan.stages.iter().flat_map(|s| &s.uavs).flat_map(|run| &run.views).map(|(_, v)| (v.slot, v.entry, "u"));
             for (slot, entry, how) in views.chain(plan.slot_entries.iter().map(|&(slot, entry)| (slot, entry, "n"))) {
                 let says = self.of_entry(n, &roots, slot, entry);
-                let number = says.strip_prefix("tex").and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
+                // (Behind "~" stands what our slot shows, where the record names something else.)
+                let named = says.rsplit_once("~tex").map(|(_, t)| t).or_else(|| says.strip_prefix("tex"));
+                let number = named.and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
                 all.extend(number.map(|id| (id, format!("{how}{slot}.{entry}"))));
             }
         }
-        let names = || self.program.as_ref().map_or_else(|| "?".to_owned(), |(_, p)| p.names());
-        for (id, how) in all.iter().filter(|(id, _)| listing::watched(*id)) {
-            tracing::info!("PC renderer: watched: tex{id} {how} in frame {} by {} {call} (list {})", self.r.space.frames(), names(), self.number);
+        all
+    }
+
+    /// In front of a call, behind its barriers: keeps the texel somebody looks at ([`pixel`]) of every texture the call may change. Everything is for
+    /// the call as it was.
+    ///
+    /// # Safety
+    /// As [`Self::draw`]; `list` is the one that is open.
+    unsafe fn look_before(&mut self, list: &ID3D12GraphicsCommandList7, pipe: Pipe, made: &Made) -> Option<pixel::Before> {
+        let mut parts: Vec<pixel::Part> = Vec::new();
+        if pipe == Pipe::Graphics {
+            parts.extend(self.bound.iter().filter(|b| b.layout == Layout::Target).filter_map(|b| pixel::part(&b.tex, b.range)));
+        } else {
+            // SAFETY: the caller's.
+            for (id, _) in unsafe { self.writes(pipe, made) } {
+                if parts.iter().all(|p| p.tex.id != id) {
+                    parts.extend(self.tracker.written_part(id).and_then(|(tex, range)| pixel::part(&tex, range)));
+                }
+            }
         }
+        if parts.is_empty() {
+            return None;
+        }
+        // SAFETY: the caller's.
+        let places = unsafe { self.texels_looked_at(list, &parts) };
+        if pipe == Pipe::Graphics {
+            self.tracker.bind(&self.bound);
+        }
+        self.tracker.emit(list);
+        Some(pixel::Before::new(parts, places))
+    }
+
+    /// Behind the call: the same texels again, and the call is written down.
+    ///
+    /// # Safety
+    /// As [`Self::look_before`].
+    unsafe fn look_after(&mut self, list: &ID3D12GraphicsCommandList7, pipe: Pipe, made: &Made, before: &pixel::Before, call: String) {
+        // SAFETY: the caller's.
+        let (after, reads) = unsafe { (self.texels_looked_at(list, &before.parts), self.reads(pipe, made)) };
+        let programs = self.program.as_ref().map_or_else(|| "?".to_owned(), |(_, p)| p.names());
+        pixel::say(self.number, before, &after, programs, call, reads);
+    }
+
+    /// Copies the texels of these parts. What the parts are afterwards waits for the next barriers.
+    ///
+    /// # Safety
+    /// `list` is the one that is open.
+    unsafe fn texels_looked_at(&mut self, list: &ID3D12GraphicsCommandList7, parts: &[pixel::Part]) -> Vec<Option<u32>> {
+        parts.iter().for_each(|p| self.tracker.visit(&p.tex, p.range));
+        self.tracker.emit(list);
+        // SAFETY: the caller's; the parts are at home.
+        let places = unsafe { pixel::take(list, parts) };
+        parts.iter().for_each(|p| self.tracker.after_visit(&p.tex, p.range));
+        places
+    }
+
+    /// The textures and buffers a call's shaders read, for people.
+    ///
+    /// # Safety
+    /// As [`Self::draw`].
+    unsafe fn reads(&mut self, pipe: Pipe, made: &Made) -> String {
+        let mut all = String::new();
+        // SAFETY: the caller's.
+        unsafe {
+            let Some(roots) = pipe.roots(self.ctx) else { return all };
+            let n = usize::from(pipe != Pipe::Graphics);
+            let plan = made.plan.clone();
+            for (_, v) in plan.stages.iter().flat_map(|s| &s.srvs).flat_map(|run| &run.views) {
+                all.push_str(&format!(" t{}.{}={}", v.slot, v.entry, self.of_entry(n, &roots, v.slot, v.entry)));
+            }
+            for &(slot, entry) in &plan.slot_entries {
+                all.push_str(&format!(" n{slot}.{entry}={}", self.of_entry(n, &roots, slot, entry)));
+            }
+        }
+        all
     }
 
     /// What an entry of a table shows, for people.

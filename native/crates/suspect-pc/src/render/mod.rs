@@ -100,6 +100,7 @@ mod passes;
 pub mod pictures;
 mod present;
 mod listing;
+mod pixel;
 mod stale;
 mod strayed;
 mod looks;
@@ -202,6 +203,11 @@ pub fn cards() -> Vec<String> {
 /// Wants pictures of everything this renderer draws into, at the end of the next frame: files whose names begin with `path`.
 pub fn contact_sheet(path: &std::path::Path) {
     sheet::ask(path);
+}
+
+/// Wants the story of the pixel in the middle of the picture, in `<path>-pixel.txt`. `false`: there is one under way.
+pub fn pixel_story(path: &std::path::Path) -> bool {
+    pixel::ask(path)
 }
 
 /// What the card has of every array of textures, in `<path>-arrays.txt`. Takes a while: not on a thread of the game's.

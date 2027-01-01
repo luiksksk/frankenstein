@@ -620,6 +620,14 @@ impl Tracker {
         self.memory = false;
     }
 
+    /// The first part of a texture that shaders write as things stand now. (Of depth they write something else: [`Twins`].)
+    pub(crate) fn written_part(&self, id: u32) -> Option<(Arc<Tex>, Range)> {
+        let state = self.states.get(&id).filter(|s| !s.tex.twinned)?;
+        let [mips, slices, _] = shape(&state.tex);
+        let n = state.now.iter().position(|l| *l == Layout::Written)?;
+        Some((state.tex.clone(), Range::one(n as u32, mips, slices)))
+    }
+
     /// The textures that left home in this segment.
     pub(crate) fn seen(&self) -> Vec<Arc<Tex>> {
         self.states.values().map(|s| s.tex.clone()).collect()

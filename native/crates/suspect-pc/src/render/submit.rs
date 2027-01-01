@@ -276,6 +276,7 @@ impl Submission {
                     match list.cast::<ID3D12CommandList>() {
                         Ok(list) if kind == card.kind => {
                             super::listing::ran(open.name, which);
+                            super::pixel::ran(open.name);
                             super::neural::ran(open.name);
                             super::generate::ran(open.name);
                             labels::went("run", which, open.name, 0);

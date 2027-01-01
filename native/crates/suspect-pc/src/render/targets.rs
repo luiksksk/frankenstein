@@ -73,9 +73,15 @@ pub(super) fn picture_is(size: [u32; 2]) {
     SHOWN.store(u64::from(size[0]) << 32 | u64::from(size[1]), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// That size, as it was said last.
+pub(super) fn picture() -> [u64; 2] {
+    let shown = SHOWN.load(std::sync::atomic::Ordering::Relaxed);
+    [shown >> 32, shown & 0xffff_ffff]
+}
+
 /// Whether a depth buffer of this size is the scene's: as wide for its height as the picture. (What the engine draws once and keeps, shadows, atlases,
 /// what mirrors itself in all directions, is square, or as wide as it needs.)
-fn is_of_picture(size: [u64; 2], picture: [u64; 2]) -> bool {
+pub(super) fn is_of_picture(size: [u64; 2], picture: [u64; 2]) -> bool {
     let ([w, h], [pw, ph]) = (size, picture);
     let across = (w * ph).abs_diff(h * pw);
     ph != 0 && pw != ph && w >= 480 && across * 40 <= h * pw

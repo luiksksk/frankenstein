@@ -1725,7 +1725,12 @@ pub(crate) mod tests {
     /// A program of the finished programs' registers, compiled here.
     pub(crate) fn compiled(profile: &str, source: &str) -> Option<Vec<u8>> {
         // (`SUSPECT_NATIVE_TEST_DXC=<dxc.exe>`: another place, for a PC with another SDK.)
-        let dxc = std::env::var("SUSPECT_NATIVE_TEST_DXC").unwrap_or_else(|_| r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe".to_owned());
+        // (Without it: the newest of this PC's SDKs. A fixed version had all of these pass by on a PC with another.)
+        let newest = || {
+            let kits = std::fs::read_dir(r"C:\Program Files (x86)\Windows Kits\10\bin").into_iter().flatten().flatten();
+            kits.map(|v| v.path().join(r"x64\dxc.exe")).filter(|p| p.is_file()).max().map_or_else(|| "dxc.exe".to_owned(), |p| p.display().to_string())
+        };
+        let dxc = std::env::var("SUSPECT_NATIVE_TEST_DXC").unwrap_or_else(|_| newest());
         if !Path::new(&dxc).exists() {
             eprintln!("skipped: no dxc at {dxc}");
             return None;

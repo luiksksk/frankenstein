@@ -57,7 +57,7 @@ impl Waves {
 }
 
 /// Windows lets a process hold as much as it is sure to have, less a little: so much more, then.
-fn room(bytes: usize) -> windows::core::Result<()> {
+pub fn room(bytes: usize) -> windows::core::Result<()> {
     const LITTLE: usize = 64 << 20;
     let (mut least, mut most) = (0, 0);
     // SAFETY: this process, with room for both answers.

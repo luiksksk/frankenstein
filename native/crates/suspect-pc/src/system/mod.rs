@@ -3,6 +3,7 @@ mod absent;
 mod aim;
 mod alone;
 pub mod census;
+pub(crate) mod code;
 pub(crate) mod comfort;
 pub(crate) mod ending;
 mod files;

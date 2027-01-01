@@ -231,6 +231,7 @@ fn set_up() -> Result<Option<usize>, String> {
     let programs: Vec<_> = std::iter::once((title::PROGRAM, &image)).chain(libraries.iter().map(|(name, library)| (&**name, library))).collect();
     // (Only with `SUSPECT_NATIVE_PC_CENSUS`.)
     system::census::install(&programs)?;
+    system::code::stays(base);
     tracing::info!("everything is in place; the game begins");
     // (Where every thread is, at the seconds `SUSPECT_NATIVE_STACKS` names, and how far the card is a second before.)
     if let Ok(times) = std::env::var("SUSPECT_NATIVE_STACKS") {

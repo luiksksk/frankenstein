@@ -33,7 +33,7 @@ mod reverb;
 mod xma;
 
 pub use imports::imports;
-pub use memory::stays;
+pub use memory::{room, stays};
 
 pub use reverb::set_echo;
 

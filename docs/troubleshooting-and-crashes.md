@@ -151,7 +151,7 @@ Match the **`+0x...`** offset after `dll` to the table below:
 - **Windows Defender Flagging `darner.exe`:**
   - False positive: `darner.exe` is an unsigned Rust compatibility layer that maps and patches an Xbox PE executable in memory, which triggers generic heuristic detections. Full GPL-3.0 source is in this repository if you prefer to audit and run `cargo build --release -p darner` yourself.
 - **GTX 10-Series (Pascal, e.g., GTX 1080 Ti) / Older GPUs Without DXR or Mesh Shaders:**
-  - The game heavily uses DirectX 12 Ultimate features (Shader Model 6.6, hardware ray tracing / DXR, tiled resources). Cards without mesh shaders (GTX 10-series, RX 5000 / RDNA 1, Vega, many integrated GPUs) are not supported. A card that has them but no ray tracing 1.1 (GTX 16-series) runs the game with ray tracing off.
+  - The game heavily uses DirectX 12 Ultimate features (Shader Model 6.6, hardware ray tracing / DXR, tiled resources). Cards without mesh shaders are drawn for in another way: RX 400, RX 500, RX 5000 and Vega cards start, as an experiment; the GTX 10-series has not been tested and may not start. A card that has them but no ray tracing 1.1 (GTX 16-series) runs the game with ray tracing off.
   - On a card that lacks what the game needs the start ends with a window that says what is missing. Reinstalling the game or clearing its texture cache cannot add these D3D12 features. Under Wine/Proton what a card has comes from vkd3d-proton: make sure `VKD3D_CONFIG` has no `nodxr`.
 - **Linux / Proton (`vkd3d-proton`):**
   - **Setup:** see [linux-proton.md](linux-proton.md) (Steam, Proton Experimental, `darner.exe` in the game folder). Releases ship `darner.exe` alone, with no Linux zip or `linux/` scripts.

@@ -11,7 +11,7 @@ Playing on Linux through Steam / Proton? See [Linux / Proton](linux-proton.md); 
 1. **Your unpacked game folder** with `game_scarlett_master.exe`, the `.rpf` archives (`appdata0.rpf`, `common.rpf`, `levels.rpf`, ...) and `data\ttdb\graphics\ttdb_graphics.ttpf` (`34,411,776` bytes).
 2. **`darner.exe`**. Releases ship this one file and nothing else: no zip, no `.cmd` or `.ps1` files, no `shader-replace\` folder (the replacement shaders are inside the exe). See [Releases](releases.md) for where to get it.
 3. The [Visual C++ 2015-2022 x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). Without it `darner.exe` does not start.
-4. A graphics card with mesh shaders and Shader Model 6.6 (NVIDIA GTX 16 or RTX, AMD RX 6000 or newer, Intel Arc). With DirectX ray tracing tier 1.1 (RTX, RX 6000 and newer, Arc) the game has its ray-traced light; without it the game runs with ray tracing off.
+4. A graphics card with mesh shaders and Shader Model 6.6 (NVIDIA GTX 16 or RTX, AMD RX 6000 or newer, Intel Arc). Older AMD cards (RX 400, RX 500, RX 5000, Vega) start too, but support for them is experimental; the GTX 10 series has not been tested. With DirectX ray tracing tier 1.1 (RTX, RX 6000 and newer, Arc) the game has its ray-traced light; without it the game runs with ray tracing off.
 
 ---
 
@@ -81,7 +81,7 @@ With 16 GB of RAM or less, or a laptop card, it stays at the 8 GB row; RTX 20 / 
 - **Resolution** (output size): 1280x720 up to 3840x2160, plus 3440x1440 and 5120x1440. Takes effect at the next start.
 - **Upscaler**: DLSS, FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), or **Off**. Off draws the scene at the full output size on Series X (up to 3840x2160, with the game's own anti-aliasing); on Series S the game's own two thirds.
 - **Upscaler mode** (the **DLSS/FSR4** row): **native DLAA** is DLSS at the full output size (anti-aliasing only); quality, balanced, performance and so on render smaller and upscale.
-- **Presets**: Ultra performance up to Max set resolution, console, DLSS, ray tracing and light at once.
+- **Presets**: Light is Ultra performance with a shorter draw distance and fewer people and vehicles, for old cards and processors; the next preset puts those three back as they were. Ultra performance up to Max set resolution, console, DLSS, ray tracing and light at once.
 - **Ray tracing**: hardware (default), software, or off for weaker cards. Takes effect at the next start.
 
 ### Automatic benchmark

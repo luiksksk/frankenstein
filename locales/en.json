@@ -856,6 +856,7 @@
         "look.start.picture_preset.done": "Preset applied: the rows it sets take effect at the next start.",
         "look.start.picture_preset.high": "High",
         "look.start.picture_preset.label": "Presets",
+        "look.start.picture_preset.light": "Light",
         "look.start.picture_preset.low": "Low",
         "look.start.picture_preset.max": "Max (highest quality)",
         "look.start.picture_preset.medium": "Medium",

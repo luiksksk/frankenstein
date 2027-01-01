@@ -31,6 +31,8 @@ pub(super) const PRESET: &str = "picture_preset";
 /// reflection estimate, fog cap, repainted textures, texture quality.
 #[rustfmt::skip]
 const PRESETS: &[(&str, Preset)] = &[
+    // (Ours: what "ultra" has, and less to draw: [`LIGHT`].)
+    ("light", Preset { series_s: true, x_res: "1080to1440", s_res: "540", dlss: "performance", rt: "off", ambient: "", specular: "", air: "", painted: "", textures: "low" }),
     ("ultra", Preset { series_s: true, x_res: "1080to1440", s_res: "540", dlss: "performance", rt: "off", ambient: "", specular: "", air: "", painted: "", textures: "low" }),
     ("low", Preset { series_s: true, x_res: "1080to1440", s_res: "540", dlss: "performance", rt: "off", ambient: "0.8", specular: "1", air: "1", painted: "", textures: "half" }),
     ("medium", Preset { series_s: true, x_res: "1080to1440", s_res: "720", dlss: "quality", rt: "off", ambient: "0.8", specular: "1", air: "1", painted: "", textures: "half" }),
@@ -40,6 +42,18 @@ const PRESETS: &[(&str, Preset)] = &[
     ("veryhigh", Preset { series_s: false, x_res: "1440", s_res: "720", dlss: "dlaa", rt: "software", ambient: "0.8", specular: "1", air: "1", painted: "", textures: "" }),
     ("max", Preset { series_s: false, x_res: "4k", s_res: "720", dlss: "dlaa", rt: "hardware", ambient: "0.8", specular: "1", air: "1", painted: "4", textures: "" }),
 ];
+
+/// What "light" sets besides, for old cards and processors: the world's details end nearer, small objects sooner, and fewer people and vehicles are about.
+/// No other preset has these rows, so the next one puts back what they were before ([`LIGHT_BEFORE`]).
+const LIGHT: [(&str, &str); 3] = [("draw_distance", "40%"), ("crowd_density", "40%"), ("traffic_density", "40%")];
+/// In the menu's own file: the rows "light" changed, each with what it was before (`crowd_density:default,draw_distance:80%`).
+const LIGHT_BEFORE: &str = "light_before";
+
+/// The rows in [`LIGHT_BEFORE`]'s value with what "light" set and what was before. What is no such row is left out.
+fn before_light(kept: &str) -> Vec<(&'static str, &'static str, String)> {
+    let rows = kept.split(',').filter_map(|row| row.split_once(':'));
+    rows.filter_map(|(key, was)| LIGHT.iter().find(|(k, _)| *k == key).map(|&(k, v)| (k, v, was.to_owned()))).collect()
+}
 
 /// One of Darner's presets, by its own values.
 #[derive(Clone, Copy, Debug)]
@@ -116,6 +130,41 @@ impl Preset {
     }
 }
 
+/// All that preset `name` sets.
+fn sets_of(name: &str, preset: &Preset) -> Vec<Set> {
+    let light = LIGHT.iter().filter(|_| name == "light").map(|&(key, text)| Set::Opt(key, text));
+    preset.sets().into_iter().chain(light).collect()
+}
+
+/// Before "light" is applied: keeps what its own rows are now. Those that already are as it wants them stay as they were kept, or the player's.
+fn keep_before_light(s: &mut State) {
+    let old = before_light(&menu::value(s, LIGHT_BEFORE).unwrap_or_default());
+    let rows = LIGHT.iter().filter_map(|&(key, text)| {
+        let was = match holds(s, &Set::Opt(key, text))? {
+            true => old.iter().find(|(k, ..)| *k == key)?.2.clone(),
+            false => s.opts.iter().find(|o| o.def.key == key).map(|o| o.wanted.map_or("default", |i| o.def.choices[i].text).to_owned())?,
+        };
+        Some(format!("{key}:{was}"))
+    });
+    let rows: Vec<String> = rows.collect();
+    menu::set_value(s, LIGHT_BEFORE, (!rows.is_empty()).then(|| rows.join(",")).as_deref());
+}
+
+/// Before another preset is applied: what "light" changed is as before again. A row the player has changed since is not touched.
+// ponytail: one changed and then put back by hand to just what "light" has counts as "light"'s; if somebody minds, `menu::change` has to forget it.
+fn undo_light(s: &mut State) {
+    let Some(kept) = menu::value(s, LIGHT_BEFORE) else { return };
+    for (key, text, was) in before_light(&kept) {
+        if holds(s, &Set::Opt(key, text)) == Some(true)
+            && let Some(o) = s.opts.iter().position(|o| o.def.key == key)
+            && let Some(pick) = super::parse(s.opts[o].def, &was)
+        {
+            menu::change(s, o, pick);
+        }
+    }
+    menu::set_value(s, LIGHT_BEFORE, None);
+}
+
 /// The start row of variable `var` and the index of `value` among its
 /// values, if the menu has that row with that value.
 fn start_of(var: &str, value: &str) -> Option<(usize, usize)> {
@@ -190,10 +239,10 @@ pub(super) fn current(s: &State, i: usize) -> usize {
         return p;
     }
     let kept = extra::current(s, i);
-    let Some((_, preset)) = STARTS[i].values.get(kept).and_then(|(v, _)| PRESETS.iter().find(|(n, _)| n == v)) else {
+    let Some((name, preset)) = STARTS[i].values.get(kept).and_then(|(v, _)| PRESETS.iter().find(|(n, _)| n == v)) else {
         return 0;
     };
-    if preset.sets().iter().all(|set| holds(s, set) != Some(false)) { kept } else { 0 }
+    if sets_of(name, preset).iter().all(|set| holds(s, set) != Some(false)) { kept } else { 0 }
 }
 
 /// Whether start row `i` is PRESETS.
@@ -218,7 +267,11 @@ pub(super) fn apply_preset(s: &mut State, i: usize, at: usize) {
     let Some((_, preset)) = PRESETS.iter().find(|(n, _)| *n == name) else {
         return;
     };
-    for set in preset.sets() {
+    match name {
+        "light" => keep_before_light(s),
+        _ => undo_light(s),
+    }
+    for set in sets_of(name, preset) {
         apply(s, &set);
     }
     tracing::info!("settings       menu: preset {name} applied");
@@ -258,4 +311,29 @@ pub(super) fn value_name(key: &str, value: &str, name: &'static str) -> String {
         };
     }
     extra::name(name).to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_light_has_less_to_draw_and_every_row_of_it_can_be_chosen() {
+        for (name, preset) in PRESETS {
+            let own = sets_of(name, preset).iter().filter(|set| matches!(set, Set::Opt(key, _) if LIGHT.iter().any(|(k, _)| k == key))).count();
+            assert_eq!(own, if *name == "light" { LIGHT.len() } else { 0 }, "{name}");
+            assert!(STARTS.iter().any(|o| o.key == PRESET && o.values.iter().any(|(v, _)| v == name)), "{name} is not in the menu");
+        }
+        for (key, text) in LIGHT {
+            let def = super::super::SETTINGS.iter().find(|d| d.key == key).unwrap();
+            assert!(super::super::parse(def, text).is_some_and(|pick| pick.is_some()), "{key} has no {text}");
+        }
+    }
+
+    #[test]
+    fn what_was_before_light_is_read_back() {
+        let kept = before_light("crowd_density:default,draw_distance:80%,upscaler:off,nothing");
+        assert_eq!(kept, [("crowd_density", "40%", "default".to_owned()), ("draw_distance", "40%", "80%".to_owned())]);
+        assert!(before_light("").is_empty());
+    }
 }

@@ -15,7 +15,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock};
 
-use suspect_shader::emit::flat::{Layout, MEMORY};
+use suspect_shader::emit::flat::MEMORY;
 use windows::Win32::Graphics::Direct3D12::*;
 
 use super::bindings::Bindings;
@@ -67,8 +67,9 @@ pub(crate) struct Front {
 }
 
 impl Front {
-    pub(super) fn new(made: Arc<Made>, layout: &Layout) -> Front {
-        Front { made, bytes: layout.group_bytes(), vertices: layout.vertices_drawn() }
+    /// `sizes`: [`super::pack::Pack::front`].
+    pub(super) fn new(made: Arc<Made>, [bytes, vertices]: [u32; 2]) -> Front {
+        Front { made, bytes, vertices }
     }
 }
 

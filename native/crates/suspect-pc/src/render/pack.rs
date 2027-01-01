@@ -131,6 +131,8 @@ struct Entry {
     /// The digest of both.
     mark: [u8; 24],
     read: OnceLock<Result<Arc<Bindings>, String>>,
+    /// See [`Pack::front`].
+    front: OnceLock<Option<[u32; 2]>>,
 }
 
 impl Entry {
@@ -333,6 +335,26 @@ impl Pack {
         self.program(hash, stage).ok()
     }
 
+    /// Of a mesh program that is a compute program: the bytes one of its groups writes, and the vertices to draw of each. Kept once it is known: a thread
+    /// that draws asks for it, and what Windows has not got in memory of the file it would wait for, with the frame.
+    pub(super) fn front(&self, hash: u64) -> Option<[u32; 2]> {
+        let sizes = || Layout::of(&self.find(hash, Stage::Mesh)?.code).map(|l| [l.group_bytes(), l.vertices_drawn()]);
+        *self.entry((hash, Stage::Mesh, USUAL))?.front.get_or_init(sizes)
+    }
+
+    /// Has a thread find out [`Self::front`] of every program, in the file's order, before anything is drawn.
+    pub(super) fn fronts_ahead(self: &Arc<Self>) -> std::io::Result<std::thread::JoinHandle<()>> {
+        let pack = self.clone();
+        let read = move || {
+            let began = std::time::Instant::now();
+            let mut all: Vec<_> = pack.programs.iter().filter(|e| e.form == USUAL && e.stage == Stage::Mesh).collect();
+            all.sort_unstable_by_key(|e| e.at);
+            all.iter().for_each(|e| _ = pack.front(e.hash));
+            tracing::info!("PC renderer: the sizes of {} mesh programs read ahead in {} ms", all.len(), began.elapsed().as_millis());
+        };
+        std::thread::Builder::new().name("pc-pack".into()).spawn(read)
+    }
+
     /// [`Self::find`] with the reason.
     pub fn program(&self, hash: u64, stage: Stage) -> Result<Program, String> {
         if let Some(raw) = self.raw.as_ref().filter(|raw| raw.has(raw_of(hash), stage)) {
@@ -466,7 +488,7 @@ fn index(file: &[u8]) -> Result<Vec<Entry>, String> {
         };
         if [USUAL, JOINED, PLAIN, PACKED, WOVEN].contains(&form) {
             let mark = *file[e + 24..].first_chunk().expect("inside a row");
-            out.push(Entry { hash, stage, form, at: at as usize, bindings, code, mark, read: OnceLock::new() });
+            out.push(Entry { hash, stage, form, at: at as usize, bindings, code, mark, read: OnceLock::new(), front: OnceLock::new() });
         }
     }
     // (Written in this order; what a search depends on is not taken on trust.)
@@ -520,6 +542,26 @@ pub(crate) mod tests {
         // (Mapped, it cannot go: the next run of the test writes over it.)
         let _ = std::fs::remove_file(&path);
         pack
+    }
+
+    /// With a pack for cards without mesh shaders: what a draw needs of a mesh program is there before it asks, and is what the program says.
+    #[test]
+    #[ignore = "needs such a pack: HUSTLER_TEST_PACK"]
+    fn what_a_draw_needs_of_a_mesh_program_is_read_ahead() {
+        let pack = Arc::new(Pack::open(&real()).unwrap());
+        assert!(pack.is_flat(), "its mesh programs run as they are: nothing to read");
+        pack.fronts_ahead().unwrap().join().unwrap();
+        let meshes: Vec<_> = pack.programs.iter().filter(|e| e.form == USUAL && e.stage == Stage::Mesh).collect();
+        assert!(!meshes.is_empty());
+        for (n, e) in meshes.iter().enumerate() {
+            let known = *e.front.get().unwrap_or_else(|| panic!("{:016x} was not read ahead", e.hash));
+            if n % 16 == 0 {
+                let said = Layout::of(&pack.find(e.hash, Stage::Mesh).unwrap().code).map(|l| [l.group_bytes(), l.vertices_drawn()]);
+                assert_eq!(known, said, "{:016x}", e.hash);
+            }
+        }
+        assert!(meshes.iter().any(|e| e.front.get().is_some_and(Option::is_some)));
+        assert_eq!(pack.front(0x1234), None, "nobody has that one");
     }
 
     #[test]

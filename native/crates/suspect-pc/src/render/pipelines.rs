@@ -545,10 +545,11 @@ impl Pipelines {
 
     /// The front of a pipeline whose mesh program is a compute program ([`super::flat`]); none of any other.
     pub(super) fn front(&self, of: &Pipeline, urgent: bool) -> Option<Front> {
-        let mesh = of.mesh?;
-        let layout = Layout::of(&self.shared.pack.find(mesh, Stage::Mesh)?.code)?;
+        // (Where they run as they are, a thread that draws would look for it in the file, and wait for the disk, for nothing.)
+        let mesh = of.mesh.filter(|_| super::flat::is_on())?;
+        let sizes = self.shared.pack.front(mesh)?;
         let front = front_of(mesh);
-        Some(Front::new(if urgent { self.get(&front, false) } else { self.prepare(&front, false) }, &layout))
+        Some(Front::new(if urgent { self.get(&front, false) } else { self.prepare(&front, false) }, sizes))
     }
 
     pub fn stats(&self) -> Stats {

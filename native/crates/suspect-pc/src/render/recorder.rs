@@ -950,6 +950,7 @@ impl Recorder {
             self.copies.clear();
         }
         self.tables.iter_mut().flatten().for_each(|t| t.dirty = true);
+        self.exact = waits::exact();
         self.tracker.enter();
         true
     }

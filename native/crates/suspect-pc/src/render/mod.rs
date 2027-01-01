@@ -97,7 +97,7 @@ mod older;
 mod on256;
 pub(crate) mod idle;
 mod pace;
-mod waits;
+pub(crate) mod waits;
 mod passes;
 pub mod pictures;
 mod present;

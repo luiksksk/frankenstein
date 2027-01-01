@@ -6,7 +6,8 @@
 //!
 //! This is Tequila 1.1.0's `render/waits.rs` (`github.com/recompdev/tequila`, GPL-3.0-or-later), without what it tells of the end of a list. Of our
 //! own: what it says for cards without mesh shaders, where a program of the vertex stage runs as a compute program ([`super::flat`]).
-use std::sync::OnceLock;
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use windows::Win32::Graphics::Direct3D12::*;
 
@@ -171,10 +172,17 @@ impl Wait {
 /// Waiting for everything, as the card is told it.
 pub(super) const EVERYTHING: [D3D12_GLOBAL_BARRIER; 1] = [Wait::FULL.api()];
 
+static EXACT: LazyLock<AtomicBool> =
+    LazyLock::new(|| std::env::var("SUSPECT_NATIVE_EXACT_WAITS").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true")).into());
+
 /// Whether the engine's waits are given on as they are said (`SUSPECT_NATIVE_EXACT_WAITS=1`; else for each it is waited for everything).
 pub(crate) fn exact() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("SUSPECT_NATIVE_EXACT_WAITS").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true")))
+    EXACT.load(Relaxed)
+}
+
+/// From the next list on (a scene's step, to measure both in one place).
+pub(crate) fn set_exact(on: bool) {
+    EXACT.store(on, Relaxed);
 }
 
 /// The waits in front of the next command.

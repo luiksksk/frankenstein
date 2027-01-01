@@ -80,6 +80,8 @@ enum Step {
     Tell(bench::Told),
     Freeze(bool),
     Empty(bool),
+    /// The card waits for what the engine says, or for everything ([`crate::render::waits`]).
+    Waits(bool),
     HidePlayer(bool),
     /// Pictures are taken from there; none: from the title's camera, as after every `go`.
     Camera(Option<Pose>),
@@ -373,6 +375,11 @@ fn step(words: &[&str]) -> Result<Step, String> {
             ["off"] => Ok(Step::Empty(false)),
             _ => Err("`empty` takes nothing, on or off".into()),
         },
+        "waits" => match rest {
+            ["exact"] => Ok(Step::Waits(true)),
+            ["all"] => Ok(Step::Waits(false)),
+            _ => Err("`waits` takes exact or all".into()),
+        },
         "key" => {
             let (&name, times) = rest.split_first().ok_or("`key` takes NAME [TIMES]")?;
             let vk = KEYS.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).ok_or_else(|| format!("no key is called `{name}` here"))?.1;
@@ -388,7 +395,7 @@ fn step(words: &[&str]) -> Result<Step, String> {
             [key, value @ ..] if !value.is_empty() => Ok(Step::Set((*key).into(), value.join(" "))),
             _ => Err("`set` takes KEY VALUE, as in settings.ini".into()),
         },
-        _ => Err(format!("`{verb}` is not a step: go, clock, weather, wait, ready, shot, measure, slide, film, calls, camera, freeze, empty, player, key or set")),
+        _ => Err(format!("`{verb}` is not a step: go, clock, weather, wait, ready, shot, measure, slide, film, calls, camera, freeze, empty, waits, player, key or set")),
     }
 }
 
@@ -620,6 +627,10 @@ impl Scene {
                         Step::HidePlayer(on) => {
                             self.hold.set_hidden(on);
                             tracing::info!("scene: player hidden {on}, {}", stamp(frame));
+                        }
+                        Step::Waits(exact) => {
+                            crate::render::waits::set_exact(exact);
+                            tracing::info!("scene: exact waits {exact}, {}", stamp(frame));
                         }
                         Step::Empty(on) => {
                             self.hold.set_empty(on);
@@ -1249,7 +1260,7 @@ mod tests {
     #[test]
     fn parse_reads_each_step_and_names_the_line_it_refuses() {
         let steps = parse(
-            "# a comment\n\ngo dock 1 2 air:50 -  # trailing\nclock 9\nwait 0.25\nready 2\nweather AM_Fog\nshot dock.1\nfreeze\nfreeze off\nempty\nempty off\nplayer hide\nplayer show",
+            "# a comment\n\ngo dock 1 2 air:50 -  # trailing\nclock 9\nwait 0.25\nready 2\nweather AM_Fog\nshot dock.1\nfreeze\nfreeze off\nempty\nempty off\nwaits exact\nwaits all\nplayer hide\nplayer show",
         )
         .unwrap();
         assert_eq!(
@@ -1265,6 +1276,8 @@ mod tests {
                 Step::Freeze(false),
                 Step::Empty(true),
                 Step::Empty(false),
+                Step::Waits(true),
+                Step::Waits(false),
                 Step::HidePlayer(true),
                 Step::HidePlayer(false),
             ]
@@ -1285,6 +1298,7 @@ mod tests {
             ("jump 3", 1),
             ("freeze now", 1),
             ("empty yes", 1),
+            ("waits some", 1),
             ("freeze pause", 1),
             ("player", 1),
             ("key", 1),

@@ -76,6 +76,15 @@ Só entra aqui o que foi confirmado com medida, teste ou commit. Ao descobrir al
 
 Em outros agentes, instale pelas páginas delas. **As regras deste arquivo valem mais que as das duas.** "Mais simples" não quer dizer tirar teste, crédito no `NOTICE.md`, proteção de uma placa ou medição. Ao trocar a versão de uma delas, olhe antes o que mudou na pasta `hooks/`, que roda sozinha.
 
+## Subagentes: um segundo par de olhos
+
+Em trabalho grande, dispare um subagente para procurar melhorias e falhas enquanto o agente principal trabalha. Pedido do dono do projeto: quem chega sem o contexto costuma ver o que o principal deixou passar. Em 01/01/2027, um deles achou que o número padrão de threads de gravação desliga a computação assíncrona do jogo.
+
+- **Só leitura:** ele não edita, não compila, não usa a placa e não mexe no git. Assim não atrapalha quem está compilando ou medindo na mesma pasta.
+- **No pedido:** diga o objetivo, o que já foi feito, o que já foi descartado e as regras deste arquivo.
+- **Na resposta:** exija arquivo e linha, risco, licença da origem e como medir. Número de desempenho, só com a fonte.
+- **Confira no código antes de usar.** O relatório é uma pista, não uma prova.
+
 ## Regras técnicas herdadas
 
 O texto original do Darner está em [docs/DARNER-AGENTS.md](docs/DARNER-AGENTS.md). Valem dele as regras sobre o código (cache de pipelines por placa e driver, consertos de uma marca só nela). **Não valem** as de issues, etiquetas e pull requests: aquelas são do repositório do Darner. Não abra nada lá em nome deste projeto.

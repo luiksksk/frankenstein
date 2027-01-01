@@ -34,6 +34,36 @@ pub fn flat_meshes() -> bool {
     ON.load(Relaxed)
 }
 
+static CORNERS: AtomicBool = AtomicBool::new(false);
+
+/// Whether pixel programs take the barycentrics and what the corners have from [`reader`]'s program, for cards that have no barycentrics either.
+/// It draws every triangle with three vertices of its own, so it can hand on a one at one corner and noughts at the others: what the card makes of
+/// that in between are the weights.
+pub fn set_corners_handed_on(on: bool) {
+    CORNERS.store(on, Relaxed);
+}
+
+pub(super) fn corners_handed_on() -> bool {
+    CORNERS.load(Relaxed)
+}
+
+/// What a pixel program calls the weights of the three corners.
+pub(super) const WEIGHTS: &str = "CORNER_WEIGHTS";
+
+/// What it calls the value `name` of the second or third corner.
+pub(super) fn at_corner(name: &str, corner: u8) -> String {
+    format!("CORNER{corner}_{name}")
+}
+
+/// What a pixel program takes by `e`: none, the weights of the corners; else the value, and of which corner if it is not its own.
+pub(super) fn taken_of(e: &SigElement) -> Option<(SigElement, Option<u32>)> {
+    if e.kind != 0 || e.name.eq_ignore_ascii_case(WEIGHTS) {
+        return (e.kind != 0).then(|| (e.clone(), None));
+    }
+    let corner = (1..3).find(|&k| e.name.get(..8).is_some_and(|n| n.eq_ignore_ascii_case(&at_corner("", k))));
+    Some(corner.map_or_else(|| (e.clone(), None), |k| (SigElement { name: e.name[8..].into(), ..e.clone() }, Some(k.into()))))
+}
+
 /// A value a group hands on for each vertex or primitive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Handed {
@@ -157,7 +187,10 @@ impl Layout {
 /// A value the vertex program hands on: how, and what it is.
 struct Out {
     sig: SigElement,
+    /// What the group wrote, and whether for a primitive; none: the weights of the corners.
     from: Option<(Handed, bool)>,
+    /// Of this corner, whichever vertex it is handed on for.
+    corner: Option<u32>,
 }
 
 const BAD: fn(&'static str) -> ShaderError = |what| ShaderError::Unsupported { offset: 0, what };
@@ -174,8 +207,9 @@ fn handed_on(layout: &Layout, pixel: Option<&[u8]>) -> Result<Vec<Out>, ShaderEr
             if !matches!(e.kind, 0 | 3..=7) || e.row.is_none() {
                 continue;
             }
-            let from = layout.find(&e).map(|(h, prim)| (h.clone(), prim));
-            if from.is_none() {
+            let of = taken_of(&e);
+            let from = of.as_ref().and_then(|of| layout.find(&of.0)).map(|(h, prim)| (h.clone(), prim));
+            if from.is_none() && of.is_some() {
                 return Err(BAD("a pixel program that takes what the mesh program does not hand on"));
             }
             let primitive = from.as_ref().is_some_and(|f| f.1);
@@ -192,7 +226,7 @@ fn handed_on(layout: &Layout, pixel: Option<&[u8]>) -> Result<Vec<Out>, ShaderEr
             };
             // (The place on the target is four wide whatever is taken of it.)
             let (col, cols) = if e.kind == 3 { (0, 4) } else { (e.col, e.cols) };
-            out.push(Out { sig: SigElement { interp, col, cols, usage: (1 << cols) - 1, half: false, ..e }, from });
+            out.push(Out { sig: SigElement { interp, col, cols, usage: (1 << cols) - 1, half: false, ..e }, from, corner: of.and_then(|of| of.1) });
         }
     }
     let rest = layout.vertex.iter().map(|h| (h, false)).chain(layout.prims.iter().map(|h| (h, true)));
@@ -207,7 +241,7 @@ fn handed_on(layout: &Layout, pixel: Option<&[u8]>) -> Result<Vec<Out>, ShaderEr
             _ => 2,
         };
         let sig = SigElement { name: h.name.clone(), index: h.index, kind: h.kind, comp: h.comp, interp, row: Some(row), col: 0, cols: h.cols, usage: (1 << h.cols) - 1, half: false };
-        out.push(Out { sig, from: Some((h.clone(), primitive)) });
+        out.push(Out { sig, from: Some((h.clone(), primitive)), corner: None });
     }
     if !out.iter().any(|o| o.sig.kind == 3) {
         return Err(BAD("a mesh program without a position"));
@@ -340,7 +374,15 @@ pub fn reader(layout: &Layout, pixel: Option<&[u8]>) -> Result<Vec<u8>, ShaderEr
         let there = o.from.as_ref().map_or(0, |f| f.0.cols).min(o.sig.cols);
         let loaded = o.from.as_ref().filter(|_| there > 0).map(|(h, primitive)| {
             let place = s.m.i32(4 * h.word);
-            let at = s.m.bin(drawn, Bin::Add, if *primitive { of_primitive } else { of_vertex }, place);
+            let of = match o.corner {
+                _ if *primitive => of_primitive,
+                Some(k) => {
+                    let k = s.m.i32(k);
+                    record(&mut s, drawn, k)
+                }
+                None => of_vertex,
+            };
+            let at = s.m.bin(drawn, Bin::Add, of, place);
             load(&mut s, drawn, at, there)
         });
         for c in 0..o.sig.cols {
@@ -348,6 +390,11 @@ pub fn reader(layout: &Layout, pixel: Option<&[u8]>) -> Result<Vec<u8>, ShaderEr
             let away = if o.sig.kind == 3 && c < 3 { -2.0f32 } else if o.sig.kind == 3 { 1.0 } else { 0.0 };
             let away = if float { s.m.f32(away.to_bits()) } else { zero };
             let value = match loaded {
+                _ if o.from.is_none() => {
+                    let (c, one) = (s.m.i32(c.into()), s.m.i32(1.0f32.to_bits()));
+                    let here = s.m.cmp(drawn, pred::EQ, corner, c);
+                    s.m.select(drawn, here, one, zero)
+                }
                 Some(four) if c < there && o.from.as_ref().is_some_and(|f| f.0.usage >> c & 1 != 0) => s.m.extract(drawn, four, u32::from(c)),
                 _ => zero,
             };
@@ -379,5 +426,19 @@ mod tests {
         assert_eq!(Layout::of(&super::super::container::build(&[(name, &data)])), Some(layout.clone()));
         assert_eq!((layout.vertices_at(), layout.prims_at(), layout.group_bytes()), (384, 384 + 64 * 28, 384 + 64 * 28 + 96 * 8));
         assert!(!reader(&layout, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_corners_of_a_triangle_are_handed_on() {
+        let outputs = [element("SV_Position", 3, 0, 4), element("TEXCOORD", 0, 1, 3)];
+        let layout = Layout::new(Mesh { max_vertices: 64, max_primitives: 96, topology: 2 }, &outputs, &[]);
+        let pixel = |names: &[&str]| {
+            let taken: Vec<SigElement> = names.iter().zip(0..).map(|(n, row)| SigElement { usage: 7, ..element(n, 0, row, 3) }).collect();
+            super::super::container::build(&[(b"ISG1", &super::super::container::signature(&taken, true))])
+        };
+        let outs = handed_on(&layout, Some(&pixel(&["TEXCOORD", WEIGHTS, &at_corner("TEXCOORD", 1), &at_corner("TEXCOORD", 2)]))).unwrap();
+        let of: Vec<_> = outs.iter().map(|o| (o.from.as_ref().map(|f| f.0.name.as_str()), o.corner)).collect();
+        assert_eq!(of, [(Some("TEXCOORD"), None), (None, None), (Some("TEXCOORD"), Some(1)), (Some("TEXCOORD"), Some(2)), (Some("SV_Position"), None)]);
+        assert!(handed_on(&layout, Some(&pixel(&[&at_corner("COLOR", 1)]))).is_err());
     }
 }

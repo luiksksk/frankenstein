@@ -50,6 +50,39 @@ impl Module {
         self.call(block, f, all)
     }
 
+    /// The elements the code reads at a triangle's corners, each with the corner. None where one is not named by plain numbers.
+    pub(crate) fn corners_read(&self) -> Option<Vec<(u32, u8)>> {
+        let mut out = Vec::new();
+        for &i in self.blocks.iter().flat_map(|b| &b.body) {
+            let Op::Call(f, args) = &self.insts[i as usize].op else { continue };
+            if self.funcs[*f as usize].name.starts_with("dx.op.attributeAtVertex") {
+                let of = |at: usize| args.get(at).and_then(|&v| self.int_k(v)).map(|(_, n)| n);
+                out.push((of(1)? as u32, of(4)? as u8));
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        Some(out)
+    }
+
+    /// Makes the reads at a triangle's corners plain reads, each of the element `of` names for what was read.
+    pub(crate) fn corners_as_elements(&mut self, of: impl Fn(u32, u8) -> u32) {
+        let all: Vec<u32> = self.blocks.iter().flat_map(|b| &b.body).copied().collect();
+        for i in all {
+            let Op::Call(f, args) = self.insts[i as usize].op.clone() else { continue };
+            let Some(kind) = self.funcs[f as usize].name.strip_prefix("dx.op.attributeAtVertex").map(str::to_owned) else { continue };
+            let (id, corner) = (self.int_k(args[1]).expect("a plain number").1 as u32, self.int_k(args[4]).expect("a plain number").1 as u8);
+            let (i32t, i8t, ret) = (self.int(32), self.int(8), self.insts[i as usize].ty);
+            let ty = self.func_ty(ret, vec![i32t, i32t, i32t, i8t, i32t]);
+            self.ptr(ty);
+            let V::Func(load) = self.function(&format!("dx.op.loadInput{kind}"), ty, Some(Attr::ReadNone), false) else { unreachable!() };
+            let args = vec![self.i32(4), self.i32(of(id, corner)), args[2], args[3], self.undef(i32t)];
+            self.insts[i as usize].op = Op::Call(load, args);
+        }
+        // (The validator wants none that nobody calls.)
+        self.drop_unused_functions();
+    }
+
     /// Whether what `op` does can be seen by others: then what waits is written before it.
     fn is_seen(&self, op: &Op) -> bool {
         match op {

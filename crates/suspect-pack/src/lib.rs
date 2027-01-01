@@ -283,6 +283,7 @@ pub fn set_card(card: Card) {
     // (Without them such a card refuses a program that has one, whatever else that does.)
     emit::set_host_ray_queries(card.rays);
     emit::flat::set_flat_meshes(!card.mesh);
+    emit::flat::set_corners_handed_on(!card.mesh && !card.barycentrics);
 }
 
 fn native(container: &[u8]) -> Result<NativeProgram, String> {

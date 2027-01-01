@@ -139,7 +139,7 @@ pub use lower::{with_agreed_branches, with_first_bits_of_nothing, with_idle_lds_
 };
 pub use lower::raw_rays::{has_raw_rays, with_raw_rays};
 pub use lower::reflection_color::raw_reflection_for;
-pub use rect::rect_list_gs;
+pub use rect::{corners_gs, rect_list_gs};
 pub use shader::{
     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, GLASS_SMUDGE_FULL_BIT, GLASS_SMUDGE_SLOT_MASK, MEMORY_FAULTS,
     MEMORY_PAGES, ROOTED_CBV, TABLED_SRV, WHOLE_LIST, LIST_LEAD, LISTED_SHIFT, LISTED_SLOT, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES,

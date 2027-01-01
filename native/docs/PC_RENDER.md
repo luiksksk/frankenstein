@@ -58,8 +58,12 @@ what the card is at (`SUSPECT_NATIVE_D3D12_DRED=1`) in front of it if they are w
 AMD's driver has no enhanced barriers on the RX 400, RX 500 and Vega. What the renderer says is put into the older words for them, one for one
 (`older.rs`; `SUSPECT_NATIVE_OLDER_BARRIERS=1` takes this way on any card, `0` never). Textures that are viewed in several formats have no format of
 their own there, and one that is written as whole numbers and read as shared exponents is two, one copied into the other (`layouts.rs`). Programs are
-translated for waves of 64 lanes, and pipelines do without conservative rasterization where the card has none. What they still lack: 337 pixel programs
-ask for barycentrics, which these cards and the RX 5000 do not have; their pipelines are not made, and what they would draw is missing.
+translated for waves of 64 lanes, and pipelines do without conservative rasterization where the card has none.
+
+207 pixel programs, in 337 pipelines, ask for barycentrics, which these cards and the RX 5000 do not have. There every triangle has three vertices of its
+own by the time the pixels see it, so each hands on a one for its corner and noughts for the others, and what the card makes of that in between are the
+weights (`CORNER_WEIGHTS`); what the second and third corner have goes along as constants (`CORNER1_...`, `CORNER2_...`). Behind a mesh program the
+vertex program that reads its groups does it (`emit::flat::reader`), behind a vertex program a geometry stage of ours (`emit::rect::corners_gs`).
 
 With AMD's own driver a mapping of memory counts for the queue it was asked of, and others may read nought there. So each queue maps for itself what it
 uses (`mapper.rs`; `SUSPECT_NATIVE_MAPS_EACH_QUEUE=1` or `0`: as if, on any card). Measured with a probe on the Radeon inside a 5600GT: 369 of 400

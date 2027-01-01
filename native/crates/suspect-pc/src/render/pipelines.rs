@@ -1036,6 +1036,13 @@ impl std::fmt::Display for Programs {
 }
 
 impl Programs {
+    /// For a card without barycentrics, the geometry stage that gives a pixel program behind a vertex program what the corners of its triangle have.
+    /// (What reads the groups of a mesh program hands them on itself.)
+    fn between(&self, first: &[u8], pixel: Option<&[u8]>) -> Result<Option<Vec<u8>>, String> {
+        let Some(pixel) = pixel.filter(|_| self.first.stage == Stage::Vertex && self.flat.is_none() && super::flat::is_on()) else { return Ok(None) };
+        suspect_shader::emit::corners_gs(first, pixel).map_err(|e| e.to_string())
+    }
+
     /// Whether it is what runs before the draws of a mesh program ([`front_of`]).
     fn is_front(&self, pack: &Pack) -> bool {
         let Shader { stage, hash, .. } = self.first;
@@ -1099,7 +1106,8 @@ impl Programs {
             Pixel::Of(p) => Taken::Of(p.code.clone()),
             Pixel::MaskAlone => Taken::MaskAlone,
         };
-        let Some(why) = values::misfit(&values::handed_on(&first.code)?, &values::taken(&pixel)?, mesh) else {
+        let between = self.between(&first.code, Some(&pixel))?;
+        let Some(why) = values::misfit(&values::handed_on(between.as_deref().unwrap_or(&first.code))?, &values::taken(&pixel)?, mesh) else {
             return Ok((first.code.clone(), Some(pixel)));
         };
         // A mesh program that hands on too much for its usual form: the one joined with this pixel program.
@@ -1321,8 +1329,11 @@ impl Recipe {
         let name = compiled::name(self.name, mark(first));
         let name = pixel.map_or(name, |p| compiled::name(name, mark(p)));
         // (The stage between them is ours, and may change from one version of this program to the next.)
-        let between = if self.rectangles == Rectangles::GeometryStage { rectangles::stage(first).ok() } else { None };
-        between.map_or(name, |stage| compiled::name(name, mark(stage)))
+        if self.rectangles == Rectangles::GeometryStage {
+            return rectangles::stage(first).map_or(name, |stage| compiled::name(name, mark(stage)));
+        }
+        let between = self.programs.between(first, pixel).ok().flatten();
+        between.map_or(name, |stage| compiled::name(name, mark(&stage)))
     }
 
     /// The pipeline state with these two codes for the programs, and what the driver made of it before, if that is known.
@@ -1352,12 +1363,15 @@ impl Recipe {
         stream.add(first_is, bytecode(first));
         // (What the stream points at besides the codes lives until the pipeline is made.)
         let mut inputs = Vec::new();
+        let between = self.programs.between(first, pixel)?;
         if let Some(g) = &self.graphics {
             if let Some(pixel) = pixel {
                 stream.add(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, bytecode(pixel));
             }
             if self.rectangles == Rectangles::GeometryStage {
                 stream.add(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS, bytecode(rectangles::stage(first)?));
+            } else if let Some(between) = &between {
+                stream.add(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS, bytecode(between));
             }
             if self.programs.first.stage == Stage::Vertex {
                 inputs = g.inputs.iter().map(element).collect();
@@ -1541,7 +1555,7 @@ pub(super) fn key(p: &Pipeline, quad: bool) -> Vec<u8> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
 
     use super::super::bindings::tests::{Data, MESH, PIXEL, VERTEX};
@@ -3127,6 +3141,29 @@ pub(crate) mod tests {
         wrong.iter().for_each(|(why, those)| println!("{}: {why}, such as {:x?}", those.len(), &those[..those.len().min(3)]));
     }
 
+    /// No pixel program of a pack for cards without barycentrics asks for them: such a card refuses every pipeline with one that does.
+    #[test]
+    #[ignore = "needs a pack without barycentrics (`HUSTLER_TEST_PACK`) and the list of the game's pipelines (`HUSTLER_TEST_LIST`)"]
+    fn no_pixel_program_asks_for_barycentrics() {
+        const BARYCENTRICS: u64 = 0x2_0000;
+        let asks = |code: &[u8]| {
+            let part = suspect_shader::dxbc::Container::parse(code).ok().and_then(|c| c.part(suspect_shader::dxbc::FourCC(*b"SFI0")).map(|p| p.data.to_vec()));
+            part.and_then(|p| p.first_chunk::<8>().copied()).is_some_and(|p| u64::from_le_bytes(p) & BARYCENTRICS != 0)
+        };
+        let pack = Pack::open(&real()).unwrap();
+        let those: BTreeSet<u64> = pack.programs().filter(|p| p.1 == Stage::Pixel).map(|p| p.0).filter(|&h| pack.find(h, Stage::Pixel).is_some_and(|p| asks(&p.code))).collect();
+        let (mut mesh, mut vertex, mut pipelines) = (BTreeSet::new(), BTreeSet::new(), 0);
+        for p in created::pipelines(&created::real()).unwrap() {
+            let Some(pixel) = p.pixel.filter(|p| those.contains(p)) else { continue };
+            pipelines += 1;
+            mesh.extend(p.mesh.map(|_| pixel));
+            vertex.extend(p.vertex.map(|v| (v, p.graphics.as_ref().map_or(0, |g| g.topology), pixel)));
+        }
+        println!("{} pixel programs ask for barycentrics, in {pipelines} pipelines: {} behind mesh programs, such as {:x?}", those.len(), mesh.len(), mesh.iter().take(4).collect::<Vec<_>>());
+        println!("behind vertex programs {vertex:x?}");
+        assert!(those.is_empty(), "{those:016x?}");
+    }
+
     /// How long the card's driver compiles mesh programs that are compute programs, and what reads their groups (`SUSPECT_FLAT_SAMPLE=<n>`: so many
     /// of them; `SUSPECT_FLAT_ONLY=<hash>,...`: these). Each by itself, on six threads, and nothing it made before is taken.
     #[test]
@@ -3180,7 +3217,8 @@ pub(crate) mod tests {
 
     /// (d) All of the game's pipelines, on the software device. `HUSTLER_PART=2/10`: the second tenth; `HUSTLER_QUAD=1`: with the quad
     /// mask; `HUSTLER_KIND=compute`: those of kinds that begin so; `HUSTLER_EACH=programs`: one of each set of programs, `=states`: one of
-    /// each graphics state with each set of targets a pixel program writes.
+    /// each graphics state with each set of targets a pixel program writes, `=corners`: those whose pixel program takes the corners of its triangle
+    /// as values (a pack without barycentrics).
     ///
     /// The software device is not for everything. For some programs it needs half a minute and seven gigabytes, most of those mesh programs, and
     /// it goes on with its work behind the pipelines' making, so that a long run fills the memory: run it in parts. For the mesh programs the
@@ -3198,8 +3236,9 @@ pub(crate) mod tests {
         let device = chosen_device(true);
         let pack = Arc::new(Pack::open(&real()).unwrap());
         let all = created::pipelines(&created::real()).unwrap();
+        let corners = |p: &Pipeline| p.pixel.and_then(|h| pack.find(h, Stage::Pixel)).is_some_and(|p| p.code.windows(6).any(|w| w == b"CORNER"));
         let mut alike: BTreeMap<Vec<u8>, Vec<&Pipeline>> = BTreeMap::new();
-        for (n, p) in all.iter().enumerate().filter(|(_, p)| !(quad && p.compute.is_some()) && kind(p, quad).starts_with(&wanted)) {
+        for (n, p) in all.iter().enumerate().filter(|(_, p)| !(quad && p.compute.is_some()) && kind(p, quad).starts_with(&wanted) && (each != "corners" || corners(p))) {
             let by = match &*each {
                 "programs" => key(&Pipeline { graphics: None, ..p.clone() }, quad),
                 "states" => {

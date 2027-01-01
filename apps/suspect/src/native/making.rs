@@ -141,7 +141,9 @@ impl Step {
     fn version(&self, build: &str) -> u32 {
         match build.split_once(' ').map_or("", |b| b.1) {
             card if card.starts_with("nvidia-") => self.nvidia,
-            card if card.starts_with("amd-") => self.amd,
+            // (One more for those without mesh shaders and without a pixel's place in its triangle: 207 pixel programs get it from the program
+            // before them there, and refused to start until then. Every other Radeon keeps its file.)
+            card if card.starts_with("amd-") => self.amd + u32::from(card.contains("-without-mesh-without-barycentrics")),
             _ => self.version,
         }
     }
@@ -408,6 +410,10 @@ mod tests {
         assert_eq!(missing(&folder, &amd, &radeons).len(), 1);
         all(&game, &folder, &nvidia, &old).unwrap();
         assert!(missing(&folder, &nvidia, &radeons).is_empty());
+        // What is handed on in place of the corners changed the programs of those that have neither for theirs alone.
+        let [newer, arc] = ["amd-64-rdna2", "intel-32-without-mesh"].map(|card| STEPS[0].version(&format!("{GAME} {card}")));
+        let older = ["amd-64-rdna2-without-rays-without-mesh-without-barycentrics", "amd-64-rdna2-without-rays-without-mesh-without-barycentrics-without-order-wide"];
+        assert_eq!((newer, arc, older.map(|card| STEPS[0].version(&format!("{GAME} {card}")))), (9, 7, [10, 10]));
         // One of AMD's from before there were two kinds of them is made again, with nothing taken from it.
         all(&game, &folder, &format!("{GAME} amd-64"), &old).unwrap();
         assert!(missing(&folder, &amd, &old).len() == 1 && old[0].before(&folder, &amd).is_none() && new[0].before(&folder, &amd).is_none());

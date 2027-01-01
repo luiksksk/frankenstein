@@ -71,6 +71,54 @@ pub fn rect_list_gs(vs: &[u8], ps: Option<&[u8]>) -> Result<Vec<u8>, ShaderError
     Ok(stage(outputs, &wanted, skip_dropped())?.finish())
 }
 
+/// The geometry shader between the translated vertex shader `vs` and pixel shader `ps` for a host without barycentrics, if `ps` takes the weights of
+/// the corners or what one of them has ([`super::flat::set_corners_handed_on`]): the triangle as it comes, with those beside it.
+pub fn corners_gs(vs: &[u8], ps: &[u8]) -> Result<Option<Vec<u8>>, ShaderError> {
+    let unsupported = |what| ShaderError::Unsupported { offset: 0, what };
+    let sig = |dxil: &[u8], fourcc| -> Result<Vec<SigElement>, ShaderError> { Container::parse(dxil)?.part(fourcc).map_or_else(|| Ok(Vec::new()), |p| super::signature(p.data)) };
+    let wanted = sig(ps, FourCC::ISG1)?;
+    if !wanted.iter().any(|e| super::flat::taken_of(e).is_none_or(|of| of.1.is_some())) {
+        return Ok(None);
+    }
+    // (The modes `stage` gives them.)
+    let moded = |e: SigElement| SigElement { interp: if e.kind == 3 { 4 } else if e.comp == 9 { 2 } else { 1 }, usage: (1 << e.cols) - 1, ..e };
+    let mut s = Shader::new(false);
+    s.geometry = Some(Geometry { max_vertices: 3 });
+    s.inputs = sig(vs, FourCC::OSG1)?.into_iter().map(moded).collect();
+    // (The others the host makes itself.)
+    s.outputs = wanted.into_iter().filter(|e| matches!(e.kind, 0 | 3..=7 | 10) && e.row.is_some()).map(moded).collect();
+    // (And what is cut off, which the hardware takes from the last stage before the pixels. No vertex program here names a layer or viewport.)
+    for e in s.inputs.iter().filter(|e| matches!(e.kind, 6 | 7)) {
+        if !s.outputs.iter().any(|o| (o.kind, o.index) == (e.kind, e.index)) {
+            let row = s.outputs.iter().filter_map(|o| o.row).max().map_or(0, |r| r + 1);
+            s.outputs.push(SigElement { row: Some(row), ..e.clone() });
+        }
+    }
+    if !s.outputs.iter().any(|e| e.kind == 3) {
+        return Err(unsupported("a pixel program of corners without the position"));
+    }
+    let (b, stream) = (s.entry, s.m.i8(0));
+    for vertex in 0..3 {
+        for (id, e) in s.outputs.clone().iter().enumerate() {
+            let of = super::flat::taken_of(e);
+            let from = of.as_ref().and_then(|(of, _)| s.inputs.iter().position(|i| (i.kind, i.index) == (of.kind, of.index) && i.name.eq_ignore_ascii_case(&of.name) && i.cols >= of.cols));
+            for c in 0..e.cols {
+                let value = match (&of, from) {
+                    (None, _) => s.m.f32(if u32::from(c) == vertex { 1.0f32.to_bits() } else { 0 }),
+                    (Some(of), _) if of.0.kind == 10 => s.op(b, "primitiveID.i32", Attr::ReadNone, s.t.i32, 108, &[]),
+                    (Some(of), Some(from)) => load(&mut s, from, c, of.1.unwrap_or(vertex)),
+                    _ => return Err(unsupported("a pixel program of corners that takes what the vertex program does not hand on")),
+                };
+                let args = [s.m.i32(id as u32), s.m.i32(0), s.m.i8(c), value];
+                s.op(b, if e.comp == 9 { "storeOutput.f32" } else { "storeOutput.i32" }, Attr::NoUnwind, s.t.void, 5, &args);
+            }
+        }
+        s.op(b, "emitStream", Attr::NoUnwind, s.t.void, 97, &[stream]);
+    }
+    s.m.terminate(b, Term::Ret);
+    Ok(Some(s.finish()))
+}
+
 /// `SUSPECT_NATIVE_RECT_SKIP` (on; `0` off): a rectangle with a NaN position emits
 /// nothing. Off, the shader is the one made before the switch, byte for
 /// byte. Not one of [`crate::SWITCHES`]: no translation reads it, and a
@@ -373,6 +421,30 @@ mod tests {
             assert!(matches!(on.m.term(end), Some(Term::Ret)));
             assert_ne!(made(outputs.clone(), &[], false), made(outputs, &[], true));
         }
+    }
+
+    #[test]
+    fn a_triangle_is_handed_on_with_its_corners() {
+        use crate::emit::container::{build, signature};
+        use crate::emit::flat::{WEIGHTS, at_corner};
+        let vs = build(&[(b"OSG1", &signature(&[element("SV_Position", 3, 9, 0, 4), element("TEXCOORD", 0, 9, 1, 2)], false))]);
+        let ps = |more: &[SigElement]| {
+            let all: Vec<_> = [element("SV_Position", 3, 9, 0, 4), element("TEXCOORD", 0, 9, 1, 2)].iter().chain(more).cloned().collect();
+            build(&[(b"ISG1", &signature(&all, true))])
+        };
+        assert!(corners_gs(&vs, &ps(&[])).unwrap().is_none());
+        assert!(corners_gs(&vs, &ps(&[element(&at_corner("COLOR", 1), 0, 9, 2, 2)])).is_err());
+        let all = [element(WEIGHTS, 0, 9, 2, 3), element(&at_corner("TEXCOORD", 1), 0, 9, 3, 2), element(&at_corner("TEXCOORD", 2), 0, 9, 4, 2), element("SV_PrimitiveID", 10, 5, 5, 1)];
+        // (What is cut off goes along, whether the pixels read it or not.)
+        let cut = build(&[(b"OSG1", &signature(&[element("SV_Position", 3, 9, 0, 4), element("TEXCOORD", 0, 9, 1, 2), element("SV_ClipDistance", 6, 9, 2, 2)], false))]);
+        let mut made = corners_gs(&cut, &ps(&all)).unwrap().expect("a stage");
+        let out = crate::emit::signature(Container::parse(&made).unwrap().part(FourCC::OSG1).unwrap().data).unwrap();
+        assert!(out.iter().any(|e| e.kind == 6), "{out:?}");
+        let mut plain = corners_gs(&vs, &ps(&all)).unwrap().expect("a stage");
+        match crate::emit::validator::Validator::load(crate::emit::validator::Validator::default_path().as_deref()) {
+            Ok(mut v) => [&mut made, &mut plain].into_iter().for_each(|m| v.validate(m).map(drop).unwrap()),
+            Err(_) => eprintln!("no dxil.dll: not validated"),
+        };
     }
 
     #[test]

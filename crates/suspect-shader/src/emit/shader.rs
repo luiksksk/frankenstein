@@ -1080,6 +1080,30 @@ impl Shader {
         }
     }
 
+    /// For a card without barycentrics, in front of which our own vertex program stands ([`super::flat::reader`]): the weights become a value it
+    /// hands on, and what is read at the second and third corner a constant each. (The first corner's is what any constant is here.) One that has no
+    /// room for them stays as it is, and such a card refuses it.
+    fn take_corners(&mut self) {
+        let Some(read) = self.m.corners_read() else { return };
+        let others: Vec<(u32, u8)> = read.into_iter().filter(|r| r.1 != 0).collect();
+        let mut row = self.inputs.iter().filter_map(|e| e.row).max().map_or(0, |r| r + 1);
+        let weights = self.inputs.iter().filter(|e| e.kind == 28).count();
+        if self.flags & flags::BARYCENTRICS == 0 || row as usize + weights + others.len() > 32 || others.iter().any(|&(id, _)| self.inputs[id as usize].kind != 0) {
+            return;
+        }
+        let first = self.inputs.len() as u32;
+        self.m.corners_as_elements(|id, corner| others.iter().position(|&o| o == (id, corner)).map_or(id, |at| first + at as u32));
+        for e in self.inputs.iter_mut().filter(|e| e.kind == 28) {
+            (e.name, e.kind, e.row, row) = (super::flat::WEIGHTS.into(), 0, Some(row), row + 1);
+        }
+        for (id, corner) in others {
+            let e = self.inputs[id as usize].clone();
+            self.inputs.push(SigElement { name: super::flat::at_corner(&e.name, corner), row: Some(row), ..e });
+            row += 1;
+        }
+        self.flags &= !flags::BARYCENTRICS;
+    }
+
     /// The finished container.
     pub fn finish(mut self) -> Vec<u8> {
         if self.read_alone {
@@ -1203,6 +1227,9 @@ impl Shader {
             }
             if self.pixel && self.flags & flags::BARYCENTRICS != 0 && super::host_sparing_barycentrics() {
                 self.forget_barycentrics();
+                if super::flat::corners_handed_on() {
+                    self.take_corners();
+                }
             }
         }
         let layout = self.mesh.filter(|_| self.flat).map(|mesh| self.flatten(mesh));
@@ -1838,6 +1865,37 @@ mod tests {
             weighs(s, v);
         };
         assert_eq!(shader(&both), (2, 0, true));
+    }
+
+    /// Weights and what the corners have are values like any other then, each in a row of its own, and the validator takes the program.
+    #[test]
+    fn a_program_takes_the_corners_as_values() {
+        let mut s = Shader::new(true);
+        let element = |name: &str, kind: u8, row, interp, cols| SigElement { name: name.into(), index: 0, kind, comp: 9, interp, row, col: 0, cols, usage: (1 << cols) - 1, half: false };
+        s.inputs = vec![element("SV_Position", 3, Some(0), 4, 4), element("TEXCOORD", 0, Some(1), 1, 2), element("SV_Barycentrics", 28, None, 2, 3)];
+        s.outputs = vec![element("SV_Target", 16, Some(0), 0, 1)];
+        s.flags |= flags::BARYCENTRICS;
+        let (entry, f32t, none) = (s.entry, s.t.f32, s.m.undef(s.t.i32));
+        let (zero, x) = (s.m.i32(0), s.m.i8(0));
+        let mut sum = s.m.f32(0);
+        for corner in 0..3 {
+            let (one, two, k, c) = (s.m.i32(1), s.m.i32(2), s.m.i8(corner), s.m.i8(corner));
+            let has = s.op(entry, "attributeAtVertex.f32", Attr::ReadNone, f32t, 137, &[one, zero, x, k]);
+            let weight = s.op(entry, "loadInput.f32", Attr::ReadNone, f32t, 4, &[two, zero, c, none]);
+            let part = s.m.bin(entry, Bin::Mul, has, weight);
+            sum = s.m.bin(entry, Bin::Add, sum, part);
+        }
+        s.op(entry, "storeOutput.f32", Attr::NoUnwind, s.t.void, 5, &[zero, zero, x, sum]);
+        s.m.terminate(entry, crate::emit::bitcode::Term::Ret);
+        s.take_corners();
+        let of: Vec<_> = s.inputs.iter().map(|e| (e.name.as_str(), e.kind, e.row, e.interp)).collect();
+        assert_eq!(of[1..], [("TEXCOORD", 0, Some(1), 1), ("CORNER_WEIGHTS", 0, Some(2), 2), ("CORNER1_TEXCOORD", 0, Some(3), 1), ("CORNER2_TEXCOORD", 0, Some(4), 1)]);
+        assert!(s.flags & flags::BARYCENTRICS == 0 && s.m.corners_read() == Some(Vec::new()));
+        let mut made = s.finish();
+        match crate::emit::validator::Validator::load(crate::emit::validator::Validator::default_path().as_deref()) {
+            Ok(mut v) => v.validate(&mut made).unwrap(),
+            Err(_) => eprintln!("no dxil.dll: not validated"),
+        };
     }
 
     #[test]

@@ -65,6 +65,15 @@ Só entra aqui o que foi confirmado com medida, teste ou commit. Ao descobrir al
 - Nas AMD, as operações `fast` de ponto flutuante ficam desligadas de propósito: o compilador delas tira as proteções contra números sem fim, e surgem manchas pretas.
 - O gerador de quadros do XeSS só faz mais de 2x em placas Intel Arc ([issue 18](https://github.com/luiksksk/frankenstein/issues/18)).
 
+## Skills usadas no projeto
+
+`.claude/settings.json` declara duas extensões de outros autores, ambas MIT. No Claude Code, quem abrir a pasta e confiar nela recebe a oferta de instalá-las. Nada do código delas está aqui.
+
+- **[Superpowers](https://github.com/obra/superpowers)**: planejar, testar antes de consertar, investigar a causa e conferir antes de dizer que está pronto.
+- **[Ponytail](https://github.com/DietrichGebert/ponytail)**: a solução mais simples que resolve, sem código a mais. Ela também traz um painel que guarda o custo das tarefas em `~/.config/ponytail`, no próprio PC. O envio para fora vem desligado: deixe assim neste projeto.
+
+Em outros agentes, instale pelas páginas delas. **As regras deste arquivo valem mais que as das duas.** "Mais simples" não quer dizer tirar teste, crédito no `NOTICE.md`, proteção de uma placa ou medição. Ao trocar a versão de uma delas, olhe antes o que mudou na pasta `hooks/`, que roda sozinha.
+
 ## Regras técnicas herdadas
 
 O texto original do Darner está em [docs/DARNER-AGENTS.md](docs/DARNER-AGENTS.md). Valem dele as regras sobre o código (cache de pipelines por placa e driver, consertos de uma marca só nela). **Não valem** as de issues, etiquetas e pull requests: aquelas são do repositório do Darner. Não abra nada lá em nome deste projeto.

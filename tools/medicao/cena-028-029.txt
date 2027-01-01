@@ -1,0 +1,49 @@
+# 0.2.8 contra 0.2.9: so comandos que as duas versoes entendem. Sem o relogio da placa.
+set upscaler fsr
+set upscaler_mode quality
+go dia -652.87 -182.82 2.39 0
+clock 12:00
+weather am_sunny
+empty on
+player hide
+camera -652.87 -182.82 5.5 -4 90
+wait 5
+freeze on
+ready 120
+wait 15
+measure dia-quality-1 20
+measure dia-quality-2 20
+set upscaler_mode balanced
+wait 6
+ready 60
+measure dia-balanced 20
+set upscaler_mode quality
+shot dia
+wait 2
+freeze off
+camera off
+go noite -668.0 125.0 3.0 0
+clock 21:00
+camera -668.0 125.0 5.5 -4 180
+wait 5
+freeze on
+ready 120
+wait 15
+measure noite-quality-1 20
+measure noite-quality-2 20
+set upscaler_mode balanced
+wait 6
+ready 60
+measure noite-balanced 20
+set upscaler_mode quality
+shot noite
+wait 2
+freeze off
+camera off
+go rua -652.87 -182.82 2.39 0
+clock 12:00
+empty off
+camera -652.87 -182.82 5.5 -4 90
+ready 120
+wait 20
+measure rua-quality 45

@@ -56,6 +56,8 @@ Só entra aqui o que foi confirmado com medida, teste ou commit. Ao descobrir al
 - Parte dos testes de `suspect-shader` e do gravador de comandos já falha na 0.2.8, em um Windows 10 com DirectX antigo. Antes de culpar uma mudança, compare a **lista de nomes** com a do código sem ela ([issue 19](https://github.com/luiksksk/frankenstein/issues/19)).
 
 **Medição**
+- **Para dizer que algo ganhou ou perdeu FPS, use `tools/medicao/medir-ab.ps1`** (skill `medir-desempenho`). Em 31/12/2026 uma abertura só mostrou um ganho de 5 FPS que não se repetiu.
+- O jogo limita a 30 FPS por padrão, e isso esconde ganhos. `SUSPECT_NATIVE_FRAME_RATE` só aceita número no motor: use `1000`. `unlimited` é recusado com um aviso no registro, e o limite continua.
 - Compare sempre o mesmo lugar, a mesma hora e as mesmas opções, com o gerador de quadros desligado.
 - Com `SUSPECT_NATIVE_PC_RENDER_TIMES=1` os tempos de CPU ficam maiores. Para medir CPU, desligue.
 - Fotos de modos diferentes: veja também o **brilho médio**. Foi assim que apareceu o Equilibrado escuro à noite ([issue 16](https://github.com/luiksksk/frankenstein/issues/16)).

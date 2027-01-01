@@ -1,31 +1,17 @@
 //! The recorder's part of [`super::super::rays`]: structures are built, brought up to date, made smaller, and bound.
 use super::super::rays::{self, ALLOW_COMPACTION, ALLOW_UPDATE, Built, Geometry, Inputs, NOWHERE, PACKED_HEAD, Program as Step, SMALL_HEAD, TOP};
-use super::super::records;
+use super::super::{handed, records};
 use super::*;
 
-/// Room for builds to work in, at first. A build that needs more gets it.
-const BENCH: u64 = 32 << 20;
-/// The same on a card with little memory ([`super::super::card::small`]): there are eight of them, and what is left over is of use to nobody else.
-const BENCH_SMALL: u64 = 8 << 20;
-/// `SUSPECT_NATIVE_BUILDS_ROOM_MB`: so many MiB on every card.
-fn bench_bytes() -> u64 {
-    static SAID: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
-    let said = *SAID.get_or_init(|| std::env::var("SUSPECT_NATIVE_BUILDS_ROOM_MB").ok().and_then(|v| v.trim().parse().ok()).filter(|mib| (1..=256).contains(mib)));
-    begins_with(said, super::super::card::small())
-}
-fn begins_with(said: Option<u64>, small: bool) -> u64 {
-    said.map_or(if small { BENCH_SMALL } else { BENCH }, |mib| mib.next_power_of_two() << 20)
-}
 /// Threads of a group of our programs, and what one thread of the unpacking of triangles does.
 const THREADS: u32 = 64;
 const TRIANGLES_A_THREAD: u32 = 2;
 
 /// Memory of the card's for what lies between the engine's data and a structure: unpacked triangles and corners, the builder's own notes, and
-/// the sizes structures can be made smaller to. What one build wrote there is of no use to the next.
+/// the sizes structures can be made smaller to. What one build wrote there is of no use to the next, so recorders for the graphics queue share one: their
+/// lists run one after the other, and each batch waits for all before it ([`Recorder::finish`]). One for a compute queue has its own.
 pub(super) struct Bench {
-    buffer: ID3D12Resource,
-    va: u64,
-    bytes: u64,
+    of: rays::Bench,
     used: u64,
 }
 
@@ -285,8 +271,8 @@ impl Recorder {
         let b = self.bench.as_mut().expect("a bench");
         let at = b.used;
         b.used = (at + bytes).next_multiple_of(256);
-        debug_assert!(b.used <= b.bytes);
-        b.va + at
+        debug_assert!(b.used <= b.of.bytes);
+        b.of.va + at
     }
 
     /// Adds a job to those that can run beside each other. What is in the way of it runs first.
@@ -453,20 +439,16 @@ impl Recorder {
 
     /// Sees to it that the bench has room for a build. (`to`: what is built there twice is built one after the other.)
     unsafe fn make_room(&mut self, batch: &mut Batch, bytes: u64, to: u64) -> Result<(), String> {
-        let full = self.bench.as_ref().is_none_or(|b| b.used + bytes > b.bytes);
+        let full = self.bench.as_ref().is_none_or(|b| b.used + bytes > b.of.bytes);
         if full || batch.builds.iter().any(|b| b.to == to) {
             // SAFETY: the caller's.
             unsafe { self.finish(batch) };
         }
-        if self.bench.as_ref().is_none_or(|b| bytes > b.bytes) {
+        if self.bench.as_ref().is_none_or(|b| bytes > b.of.bytes) {
             let r = self.shared();
-            let bytes = bytes.next_power_of_two().max(bench_bytes());
-            let buffer = rays::own_buffer(&r.device, bytes)?;
-            // SAFETY: a plain query.
-            let va = unsafe { buffer.GetGPUVirtualAddress() };
-            if let Some(old) = self.bench.replace(Bench { buffer, va, bytes, used: 0 }) {
-                r.rays.no_longer(old.buffer);
-            }
+            let own = self.bench.as_ref().map(|b| b.of.clone());
+            let of = if self.compute_queue { r.rays.larger_bench(own, bytes, vec![handed::of(self.number)]) } else { r.rays.bench(bytes, self.number) }?;
+            self.bench = Some(Bench { of, used: 0 });
         }
         Ok(())
     }
@@ -555,7 +537,7 @@ impl Recorder {
                     r.why("a structure's smaller size has nowhere to go");
                     continue;
                 };
-                list.CopyBufferRegion(buffer, to, &bench.buffer, at - bench.va, 8);
+                list.CopyBufferRegion(buffer, to, &bench.of.buffer, at - bench.of.va, 8);
                 copied = true;
             }
             if copied {
@@ -569,14 +551,3 @@ impl Recorder {
 
 /// (The least a packed buffer is, for a source that says nothing.)
 const _: () = assert!(PACKED_HEAD == 12 && NOWHERE == u32::MAX);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_small_card_gives_less_room_to_builds_unless_somebody_says_how_much() {
-        assert_eq!([begins_with(None, false), begins_with(None, true)], [BENCH, BENCH_SMALL]);
-        assert_eq!([begins_with(Some(12), false), begins_with(Some(32), true)], [16 << 20, 32 << 20]);
-    }
-}

@@ -282,6 +282,7 @@ impl Submission {
                             super::neural::ran(open.name);
                             super::generate::ran(open.name);
                             labels::went("run", which, open.name, 0);
+                            super::handed::over(open.name);
                             g.group.push(Some(list));
                             g.ran.push((open.number, open.marks));
                             self.counts.ran[which].fetch_add(1, Relaxed);
@@ -533,6 +534,7 @@ impl Submission {
     /// A list of ours that will not run.
     fn lost(&self, open: Open, how: &AtomicU64) {
         self.is_closed(open.number);
+        super::handed::lost(open.name);
         how.fetch_add(1, Relaxed);
         self.give_back(open.number);
     }
@@ -630,6 +632,7 @@ impl Lists for Submission {
 
     fn waste(&self, open: Open) {
         self.is_closed(open.number);
+        super::handed::lost(open.name);
         super::rings::wasted(open.number);
         self.give_back(open.number);
     }
